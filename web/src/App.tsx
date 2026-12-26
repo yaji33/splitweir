@@ -63,6 +63,15 @@ function loadRolesMap(): Record<string, string[]> {
   return {};
 }
 
+function parseUrlRoles(raw: string | null): string[] | null {
+  if (!raw) return null;
+  const items = raw
+    .split(",")
+    .slice(0, 10)
+    .map((r) => r.replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 24));
+  return items.some((r) => r.length > 0) ? items : null;
+}
+
 export default function App() {
   const initialParams = new URLSearchParams(window.location.search);
   const initialSplitter =
@@ -71,9 +80,7 @@ export default function App() {
       : CONFIG.demoSplitterContractId;
   const initialInvoiceParam = initialParams.get("invoice");
   const initialClientMode = initialParams.get("mode") === "pay";
-  const initialUrlRoles = initialParams.get("roles")
-    ? initialParams.get("roles")!.split(",").map((r) => r.trim())
-    : null;
+  const initialUrlRoles = parseUrlRoles(initialParams.get("roles"));
 
   const [tab, setTab] = useState<ViewTab>("live");
   const [clientMode, setClientMode] = useState(initialClientMode);
@@ -584,6 +591,7 @@ export default function App() {
                   activeInvoice={activeInvoice}
                   payerSigner={payerSigner}
                   signerMode={activeMode}
+                  isWrongNetwork={isWrongNetwork}
                   deposits={deposits}
                   isClientMode={clientMode}
                   recipientRoles={
@@ -623,10 +631,12 @@ export default function App() {
                   activeSplitterId={activeSplitterId}
                   merchantSigner={merchantSigner}
                   signerMode={activeMode}
+                  isWrongNetwork={isWrongNetwork}
                   deposits={deposits}
                   eventsError={eventsError}
                   loadingState={loadingState}
                   loadingEvents={loadingEvents}
+                  getRecipientRoles={getRecipientRoles}
                   onOpenInvoice={(id) => {
                     setSelectedInvoiceId(id);
                     setTab("live");
@@ -661,6 +671,7 @@ export default function App() {
                     activeMode === "freighter" ? payerKp.publicKey() : payerKp.publicKey()
                   }
                   signerMode={activeMode}
+                  isWrongNetwork={isWrongNetwork}
                   onSelectSplitter={(id) => {
                     setActiveSplitterId(id);
                     syncUrl(id, null, "deploy", false);

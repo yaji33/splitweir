@@ -4,6 +4,7 @@ import { Check, CopySimple, QrCode, Waves } from "@phosphor-icons/react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   EXPLORER_ACCOUNT_URL,
+  EXPLORER_CONTRACT_URL,
   bpsToPercent,
   formatTokenAmount,
   shortAddr,
@@ -243,12 +244,17 @@ export function WeirDiagram({
             {splits.map((s, idx) => {
               const color = CHANNEL_COLORS[idx % CHANNEL_COLORS.length];
               const isValidG = Boolean(s.recipient && s.recipient.startsWith("G"));
-              const recipientLabel = isValidG
+              const isContract = Boolean(s.recipient && s.recipient.startsWith("C"));
+              const isValidAddr = isValidG || isContract;
+              const explorerHref = isContract
+                ? EXPLORER_CONTRACT_URL(s.recipient)
+                : EXPLORER_ACCOUNT_URL(s.recipient);
+              const recipientLabel = isValidAddr
                 ? shortAddr(s.recipient, 5, 4)
                 : `Channel ${idx + 1}`;
               const role = recipientRoles?.[idx]?.trim();
               const liveBal =
-                isValidG && recipientBalances ? recipientBalances[s.recipient] : undefined;
+                isValidAddr && recipientBalances ? recipientBalances[s.recipient] : undefined;
               const delta = deltaStroops?.[idx] ?? 0n;
 
               return (
@@ -274,10 +280,15 @@ export function WeirDiagram({
                             <span className="truncate text-xs font-medium text-zinc-100">
                               {role}
                             </span>
-                            {isValidG &&
+                            {isContract && (
+                              <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-sky-300">
+                                Contract
+                              </span>
+                            )}
+                            {isValidAddr &&
                               (muxedAddress ? (
                                 <a
-                                  href={EXPLORER_ACCOUNT_URL(s.recipient)}
+                                  href={explorerHref}
                                   target="_blank"
                                   rel="noreferrer"
                                   className="shrink-0 font-mono text-[10px] text-zinc-500 transition-colors hover:text-teal-300"
@@ -291,18 +302,23 @@ export function WeirDiagram({
                               ))}
                           </>
                         ) : (
-                          <div className="truncate font-mono text-xs text-zinc-200">
-                            {muxedAddress && isValidG ? (
+                          <div className="flex items-center gap-1.5 truncate font-mono text-xs text-zinc-200">
+                            {isContract && (
+                              <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 font-sans text-[9px] font-medium uppercase tracking-wide text-sky-300">
+                                Contract
+                              </span>
+                            )}
+                            {muxedAddress && isValidAddr ? (
                               <a
-                                href={EXPLORER_ACCOUNT_URL(s.recipient)}
+                                href={explorerHref}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="transition-colors hover:text-teal-300"
+                                className="truncate transition-colors hover:text-teal-300"
                               >
                                 {recipientLabel}
                               </a>
                             ) : (
-                              recipientLabel
+                              <span className="truncate">{recipientLabel}</span>
                             )}
                           </div>
                         )}

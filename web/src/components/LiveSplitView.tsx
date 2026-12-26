@@ -10,6 +10,7 @@ import {
   Eye,
   Lightning,
   PaperPlaneTilt,
+  Receipt,
   ShareNetwork,
   Wallet,
 } from "@phosphor-icons/react";
@@ -32,6 +33,7 @@ import {
   sendDirectDepositFlowB,
 } from "../lib/stellar";
 import { AddressChip, Button, StatusDot, Tooltip } from "./ui/Primitives";
+import { ReceiptModal } from "./ReceiptModal";
 import { WeirDiagram } from "./WeirDiagram";
 
 interface LiveSplitViewProps {
@@ -40,6 +42,7 @@ interface LiveSplitViewProps {
   activeInvoice: InvoiceRecord | null;
   payerSigner: WalletSigner;
   signerMode: "freighter" | "demo";
+  isWrongNetwork: boolean;
   deposits: MuxedDepositEvent[];
   isClientMode: boolean;
   recipientRoles?: string[];
@@ -50,6 +53,15 @@ interface LiveSplitViewProps {
   onConnectFreighter: () => Promise<void>;
   onPaymentComplete: () => Promise<void>;
   onEnsurePayerFunded: () => Promise<void>;
+}
+
+interface ReceiptModalData {
+  invoice: InvoiceRecord;
+  txHash: string;
+  ledger?: number;
+  amountStroops: bigint;
+  flow?: "A" | "B";
+  payer?: string;
 }
 
 interface ReceiptState extends PaymentResult {
@@ -65,6 +77,7 @@ export function LiveSplitView({
   activeInvoice,
   payerSigner,
   signerMode,
+  isWrongNetwork,
   deposits,
   isClientMode,
   recipientRoles,
@@ -81,6 +94,7 @@ export function LiveSplitView({
   const [busyStep, setBusyStep] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<ReceiptState | null>(null);
+  const [receiptModalData, setReceiptModalData] = useState<ReceiptModalData | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [recipientBalances, setRecipientBalances] = useState<Record<string, bigint | null>>({});
@@ -149,6 +163,10 @@ export function LiveSplitView({
     if (!activeInvoice) return;
     setErrorMsg(null);
     setReceipt(null);
+    if (signerMode === "freighter" && isWrongNetwork) {
+      setErrorMsg("Switch Freighter to Stellar Testnet before signing.");
+      return;
+    }
     if (activeAmountStroops <= 0n) {
       setErrorMsg(`Enter an amount greater than 0 ${tokenInfo.symbol}.`);
       return;
@@ -565,7 +583,24 @@ export function LiveSplitView({
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() =>
+                      setReceiptModalData({
+                        invoice: activeInvoice,
+                        txHash: receipt.txHash,
+                        ledger: receipt.ledger,
+                        amountStroops: receipt.amountStroops,
+                        flow: receipt.flow,
+                        payer: payerSigner.publicKey,
+                      })
+                    }
+                  >
+                    <Receipt className="h-3.5 w-3.5" weight="duotone" />
+                    Receipt
+                  </Button>
                   <AddressChip
                     value={receipt.txHash}
                     href={EXPLORER_TX_URL(receipt.txHash)}
@@ -609,6 +644,7 @@ export function LiveSplitView({
               <ul className="divide-y divide-white/[0.05]">
                 {recentEvents.map((ev) => {
                   const evSymbol = getTokenInfo(ev.tokenId).symbol;
+                  const matchingInv = invoices.find((i) => String(i.id) === ev.muxedId);
                   return (
                     <li
                       key={ev.id}
@@ -625,10 +661,28 @@ export function LiveSplitView({
                           Ledger {ev.ledger}
                         </span>
                       </div>
-                      <div className="flex shrink-0 items-center gap-2.5">
+                      <div className="flex shrink-0 items-center gap-2">
                         <span className="font-mono font-medium text-emerald-300 tabular-nums">
                           +{formatTokenAmount(ev.amountStroops)} {evSymbol}
                         </span>
+                        {matchingInv && (
+                          <button
+                            type="button"
+                            aria-label={`View receipt for invoice ${ev.muxedId}`}
+                            onClick={() =>
+                              setReceiptModalData({
+                                invoice: matchingInv,
+                                txHash: ev.txHash,
+                                ledger: ev.ledger,
+                                amountStroops: ev.amountStroops,
+                                payer: ev.from,
+                              })
+                            }
+                            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md bg-white/[0.045] text-zinc-400 transition-colors hover:bg-white/[0.1] hover:text-teal-300"
+                          >
+                            <Receipt className="h-3.5 w-3.5" weight="duotone" />
+                          </button>
+                        )}
                         <AddressChip
                           value={ev.txHash}
                           href={EXPLORER_TX_URL(ev.txHash)}
@@ -642,6 +696,25 @@ export function LiveSplitView({
               </ul>
             )}
           </section>
+
+          {receiptModalData && (
+            <ReceiptModal
+              open={true}
+              onClose={() => setReceiptModalData(null)}
+              splitterId={splitterId}
+              invoice={receiptModalData.invoice}
+              txHash={receiptModalData.txHash}
+              ledger={receiptModalData.ledger}
+              amountStroops={receiptModalData.amountStroops}
+              flow={receiptModalData.flow}
+              payer={receiptModalData.payer}
+              recipientRoles={
+                activeInvoice && receiptModalData.invoice.id === activeInvoice.id
+                  ? recipientRoles
+                  : undefined
+              }
+            />
+          )}
         </div>
       )}
     </div>

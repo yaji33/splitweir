@@ -5,8 +5,10 @@ import {
   ArrowsClockwise,
   Broadcast,
   Broom,
+  DownloadSimple,
   Plus,
   QrCode,
+  Receipt,
   RocketLaunch,
 } from "@phosphor-icons/react";
 import { QRCodeSVG } from "qrcode.react";
@@ -31,18 +33,22 @@ import {
   settleDepositFlowB,
   sweepUnassigned,
 } from "../lib/stellar";
+import { buildInvoicesCsv, downloadCsv } from "../lib/export";
 import { cn } from "../lib/cn";
 import { AddressChip, Button, INPUT_CLASSES, StatusDot, Tooltip } from "./ui/Primitives";
+import { ReceiptModal } from "./ReceiptModal";
 
 interface InvoicesViewProps {
   splitterState: SplitterState | null;
   activeSplitterId: string;
   merchantSigner: WalletSigner;
   signerMode: "freighter" | "demo";
+  isWrongNetwork: boolean;
   deposits: MuxedDepositEvent[];
   eventsError: string | null;
   loadingState: boolean;
   loadingEvents: boolean;
+  getRecipientRoles: (splitterId: string, invoiceId: bigint) => string[] | undefined;
   onOpenInvoice: (invoiceId: bigint) => void;
   onSelectSplitter: (id: string) => void;
   onCreateNew: () => void;
@@ -57,10 +63,12 @@ export function InvoicesView({
   activeSplitterId,
   merchantSigner,
   signerMode,
+  isWrongNetwork,
   deposits,
   eventsError,
   loadingState,
   loadingEvents,
+  getRecipientRoles,
   onOpenInvoice,
   onSelectSplitter,
   onCreateNew,
@@ -77,6 +85,10 @@ export function InvoicesView({
   const [sweepRecipient, setSweepRecipient] = useState(merchantSigner.publicKey);
   const [sweepAmount, setSweepAmount] = useState("");
   const [sweepToken, setSweepToken] = useState<string>(CONFIG.nativeXlmSacId);
+  const [receiptTarget, setReceiptTarget] = useState<{
+    invoice: InvoiceRecord;
+    deposit: MuxedDepositEvent;
+  } | null>(null);
 
   const totalCount = splitterState?.invoices.length ?? 0;
   const openCount = splitterState?.invoices.filter((i) => i.status === "Open").length ?? 0;
@@ -107,6 +119,10 @@ export function InvoicesView({
 
   const handleSettle = async (inv: InvoiceRecord) => {
     setNotice(null);
+    if (signerMode === "freighter" && isWrongNetwork) {
+      setNotice({ text: "Switch Freighter to Stellar Testnet before signing.", error: true });
+      return;
+    }
     setBusyAction(`settle-${inv.id}`);
     try {
       if (signerMode === "demo") await onEnsureMerchantFunded();
@@ -127,6 +143,10 @@ export function InvoicesView({
 
   const handleCancel = async (inv: InvoiceRecord) => {
     setNotice(null);
+    if (signerMode === "freighter" && isWrongNetwork) {
+      setNotice({ text: "Switch Freighter to Stellar Testnet before signing.", error: true });
+      return;
+    }
     setBusyAction(`cancel-${inv.id}`);
     try {
       if (signerMode === "demo") await onEnsureMerchantFunded();
@@ -143,6 +163,10 @@ export function InvoicesView({
   const handleSweep = async (e: React.FormEvent) => {
     e.preventDefault();
     setNotice(null);
+    if (signerMode === "freighter" && isWrongNetwork) {
+      setNotice({ text: "Switch Freighter to Stellar Testnet before signing.", error: true });
+      return;
+    }
     if (!isValidPublicKey(sweepRecipient.trim())) {
       setNotice({ text: "Enter a valid G… recipient.", error: true });
       return;
@@ -211,6 +235,19 @@ export function InvoicesView({
               Demo splitter
             </Button>
           )}
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!splitterState || splitterState.invoices.length === 0}
+            onClick={() => {
+              if (!splitterState) return;
+              const csv = buildInvoicesCsv(activeSplitterId, splitterState.invoices, deposits);
+              downloadCsv(`splitweir-${shortAddr(activeSplitterId, 5, 4)}.csv`, csv);
+            }}
+          >
+            <DownloadSimple className="h-3.5 w-3.5" weight="bold" />
+            Export CSV
+          </Button>
           <Button size="sm" variant="secondary" loading={loadingState} onClick={onRefresh}>
             <ArrowsClockwise className="h-3.5 w-3.5" weight="bold" />
             Refresh
@@ -307,6 +344,7 @@ export function InvoicesView({
                 inv.status === "Open" &&
                 tokenBal >= (inv.amount > 0n ? inv.amount : 1n);
               const showQr = qrId === String(inv.id);
+              const latestDeposit = deposits.find((ev) => ev.muxedId === String(inv.id));
 
               return (
                 <li key={String(inv.id)} className="px-5 py-4 transition-colors hover:bg-white/[0.02]">
@@ -345,6 +383,20 @@ export function InvoicesView({
                           ? `${formatTokenAmount(inv.totalPaid)} ${invSymbol}`
                           : `Open · ${invSymbol}`}
                       </span>
+                      {latestDeposit && (
+                        <Tooltip align="right" content="Open printable verifiable payment receipt.">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`Receipt for #${inv.id}`}
+                            onClick={() =>
+                              setReceiptTarget({ invoice: inv, deposit: latestDeposit })
+                            }
+                          >
+                            <Receipt className="h-3.5 w-3.5" weight="duotone" />
+                          </Button>
+                        </Tooltip>
+                      )}
                       {canSettle && (
                         <Tooltip
                           align="right"
@@ -514,6 +566,20 @@ export function InvoicesView({
           </div>
         )}
       </section>
+
+      {receiptTarget && (
+        <ReceiptModal
+          open={true}
+          onClose={() => setReceiptTarget(null)}
+          splitterId={activeSplitterId}
+          invoice={receiptTarget.invoice}
+          txHash={receiptTarget.deposit.txHash}
+          ledger={receiptTarget.deposit.ledger}
+          amountStroops={receiptTarget.deposit.amountStroops}
+          payer={receiptTarget.deposit.from}
+          recipientRoles={getRecipientRoles(activeSplitterId, receiptTarget.invoice.id)}
+        />
+      )}
     </div>
   );
 }

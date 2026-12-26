@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { GitFork, Plus, RocketLaunch, Sparkle, Trash } from "@phosphor-icons/react";
+import { BookmarkSimple, GitFork, Plus, RocketLaunch, Sparkle, Trash } from "@phosphor-icons/react";
 import {
   CONFIG,
   EXPLORER_TX_URL,
@@ -13,11 +13,62 @@ import {
   createInvoice,
   deployMerchantSplitter,
   isValidContractId,
-  isValidPublicKey,
+  isValidStellarAddress,
 } from "../lib/stellar";
 import { cn } from "../lib/cn";
 import { AddressChip, Button, INPUT_CLASSES } from "./ui/Primitives";
 import { WeirDiagram } from "./WeirDiagram";
+
+const STORAGE_PRESETS = "splitweir_presets_v1";
+
+interface SplitPreset {
+  id: string;
+  name: string;
+  builtin?: boolean;
+  rows: { role: string; percent: string; recipient?: string }[];
+}
+
+const BUILTIN_PRESETS: SplitPreset[] = [
+  {
+    id: "builtin-agency",
+    name: "Agency 70/20/10",
+    builtin: true,
+    rows: [
+      { role: "Lead Studio", percent: "70" },
+      { role: "Tax Reserve", percent: "20" },
+      { role: "Collaborator", percent: "10" },
+    ],
+  },
+  {
+    id: "builtin-cofounders",
+    name: "50/50 Co-Founders",
+    builtin: true,
+    rows: [
+      { role: "Founder A", percent: "50" },
+      { role: "Founder B", percent: "50" },
+    ],
+  },
+  {
+    id: "builtin-solo-tax",
+    name: "Solo + 25% Tax",
+    builtin: true,
+    rows: [
+      { role: "Operating", percent: "75" },
+      { role: "Tax Vault", percent: "25" },
+    ],
+  },
+];
+
+function loadCustomPresets(): SplitPreset[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_PRESETS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SplitPreset[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 interface DeployStudioProps {
   splitterState: SplitterState | null;
@@ -25,6 +76,7 @@ interface DeployStudioProps {
   merchantSigner: WalletSigner;
   defaultSecondaryAddress: string;
   signerMode: "freighter" | "demo";
+  isWrongNetwork: boolean;
   onSelectSplitter: (id: string) => void;
   onInvoiceCreated: (invoiceId: bigint) => Promise<void>;
   onSaveInvoiceRoles: (splitterId: string, invoiceId: bigint, roles: string[]) => void;
@@ -45,6 +97,7 @@ export function DeployStudio({
   merchantSigner,
   defaultSecondaryAddress,
   signerMode,
+  isWrongNetwork,
   onSelectSplitter,
   onInvoiceCreated,
   onSaveInvoiceRoles,
@@ -64,11 +117,63 @@ export function DeployStudio({
     { role: "Studio", recipient: merchantSigner.publicKey, percent: "75" },
     { role: "Tax Vault", recipient: defaultSecondaryAddress, percent: "25" },
   ]);
+  const [customPresets, setCustomPresets] = useState<SplitPreset[]>(loadCustomPresets);
+  const [savePresetOpen, setSavePresetOpen] = useState(false);
+  const [presetName, setPresetName] = useState("");
 
   const [busy, setBusy] = useState<"deploy" | "create" | null>(null);
   const [busyText, setBusyText] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastTx, setLastTx] = useState<string | null>(null);
+
+  const applyPreset = (preset: SplitPreset) => {
+    setSplits(
+      preset.rows.map((row, idx) => {
+        const fallback =
+          idx === 0
+            ? merchantSigner.publicKey
+            : idx === 1
+            ? defaultSecondaryAddress
+            : "";
+        return {
+          role: row.role,
+          percent: row.percent,
+          recipient: row.recipient || splits[idx]?.recipient || fallback,
+        };
+      })
+    );
+  };
+
+  const handleSavePreset = () => {
+    const name = presetName.trim();
+    if (!name) return;
+    const next: SplitPreset = {
+      id: `custom-${Date.now()}`,
+      name,
+      rows: splits.map((s) => ({
+        role: s.role.trim(),
+        percent: s.percent.trim(),
+        recipient: s.recipient.trim(),
+      })),
+    };
+    const updated = [...customPresets, next];
+    setCustomPresets(updated);
+    try {
+      localStorage.setItem(STORAGE_PRESETS, JSON.stringify(updated));
+    } catch {
+    }
+    setPresetName("");
+    setSavePresetOpen(false);
+  };
+
+  const handleDeletePreset = (id: string) => {
+    const updated = customPresets.filter((p) => p.id !== id);
+    setCustomPresets(updated);
+    try {
+      localStorage.setItem(STORAGE_PRESETS, JSON.stringify(updated));
+    } catch {
+    }
+  };
 
   const selectedTokenId =
     assetChoice === "XLM"
@@ -98,6 +203,10 @@ export function DeployStudio({
   const handleDeploy = async () => {
     setErrorMsg(null);
     setLastTx(null);
+    if (signerMode === "freighter" && isWrongNetwork) {
+      setErrorMsg("Switch Freighter to Stellar Testnet before signing.");
+      return;
+    }
     setBusy("deploy");
     try {
       if (signerMode === "demo") {
@@ -127,6 +236,10 @@ export function DeployStudio({
     setErrorMsg(null);
     setLastTx(null);
 
+    if (signerMode === "freighter" && isWrongNetwork) {
+      setErrorMsg("Switch Freighter to Stellar Testnet before signing.");
+      return;
+    }
     if (!/^\d+$/.test(invoiceIdInput.trim())) {
       setErrorMsg("Invoice ID must be a whole number.");
       return;
@@ -140,8 +253,13 @@ export function DeployStudio({
       return;
     }
     for (const s of splits) {
-      if (!isValidPublicKey(s.recipient.trim())) {
-        setErrorMsg("Every recipient must be a valid G… Stellar address.");
+      const addr = s.recipient.trim();
+      if (!isValidStellarAddress(addr)) {
+        setErrorMsg("Every recipient must be a valid G… wallet or C… contract ID.");
+        return;
+      }
+      if (addr === activeSplitterId) {
+        setErrorMsg("A splitter cannot route funds to itself.");
         return;
       }
     }
@@ -353,7 +471,68 @@ export function DeployStudio({
           </div>
 
           <div className="space-y-2.5 pt-1">
-            <div className="flex items-center justify-between text-xs">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                <span className="inline-flex items-center gap-1 font-medium text-zinc-400">
+                  <BookmarkSimple className="h-3 w-3 text-teal-400" weight="duotone" />
+                  Presets
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSavePresetOpen((v) => !v)}
+                  className="cursor-pointer font-medium text-teal-300 transition-colors hover:text-teal-200"
+                >
+                  {savePresetOpen ? "Cancel" : "Save preset"}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[...BUILTIN_PRESETS, ...customPresets].map((preset) => (
+                  <span
+                    key={preset.id}
+                    className="inline-flex items-center gap-1 rounded-full bg-white/[0.045] px-2.5 py-1 text-[11px] text-zinc-300 ring-1 ring-white/[0.07]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => applyPreset(preset)}
+                      className="cursor-pointer transition-colors hover:text-teal-300"
+                    >
+                      {preset.name}
+                    </button>
+                    {!preset.builtin && (
+                      <button
+                        type="button"
+                        aria-label={`Delete preset ${preset.name}`}
+                        onClick={() => handleDeletePreset(preset.id)}
+                        className="ml-0.5 cursor-pointer text-zinc-500 hover:text-rose-300"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+              {savePresetOpen && (
+                <div className="flex items-center gap-2">
+                  <input
+                    className={cn(INPUT_CLASSES, "h-8 flex-1 text-xs")}
+                    placeholder="Preset name (e.g. Podcast Split)"
+                    value={presetName}
+                    onChange={(e) => setPresetName(e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={handleSavePreset}
+                    disabled={!presetName.trim()}
+                  >
+                    Save
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between text-xs pt-1">
               <span className="font-medium text-zinc-400">Recipients</span>
               <span
                 className={`font-mono tabular-nums ${
@@ -400,7 +579,7 @@ export function DeployStudio({
                 </div>
                 <input
                   className={cn(INPUT_CLASSES, "h-8 w-full font-mono text-[11px]")}
-                  placeholder="G… address"
+                  placeholder="G… wallet or C… contract/vault"
                   value={s.recipient}
                   onChange={(e) => {
                     const next = [...splits];

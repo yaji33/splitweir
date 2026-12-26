@@ -117,6 +117,17 @@ export function isValidContractId(addr: string): boolean {
   }
 }
 
+export function isValidStellarAddress(addr: string): boolean {
+  const trimmed = addr.trim();
+  if (!trimmed.startsWith("G") && !trimmed.startsWith("C")) return false;
+  try {
+    const a = new Address(trimmed);
+    return a.toString() === trimmed;
+  } catch {
+    return false;
+  }
+}
+
 export async function fundWithFriendbot(publicKey: string): Promise<void> {
   const res = await fetch(
     `${CONFIG.friendbotUrl}/?addr=${encodeURIComponent(publicKey)}`
@@ -229,7 +240,9 @@ export async function fetchRecipientBalances(
   tokenId: string,
   recipients: string[]
 ): Promise<Record<string, bigint | null>> {
-  const unique = Array.from(new Set(recipients.filter((r) => r.startsWith("G"))));
+  const unique = Array.from(
+    new Set(recipients.filter((r) => r.startsWith("G") || r.startsWith("C")))
+  );
   const entries = await Promise.all(
     unique.map(async (addr) => [addr, await fetchTokenBalance(tokenId, addr)] as const)
   );

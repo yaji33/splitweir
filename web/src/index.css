@@ -44,3 +44,29 @@
     text-decoration: none;
   }
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .receipt-printable,
+  .receipt-printable * {
+    visibility: visible;
+  }
+  .receipt-printable {
+    position: fixed;
+    inset: 0;
+    max-height: none !important;
+    max-width: none !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    color: #090a0c !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+  .receipt-printable * {
+    color: #090a0c !important;
+    background-color: transparent !important;
+    border-color: #d4d4d8 !important;
+  }
+}
