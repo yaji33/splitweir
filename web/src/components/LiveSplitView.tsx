@@ -299,226 +299,173 @@ export function LiveSplitView({
   })();
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      {isClientMode ? (
-        <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="font-mono text-xs text-zinc-400">
-                Invoice {activeInvoice ? `#${String(activeInvoice.id)}` : ""}
-              </span>
-              {activeInvoice && <StatusDot status={activeInvoice.status} />}
-            </div>
-            <h1 className="text-3xl font-semibold tracking-tight text-white">
-              {activeInvoice?.memoLabel || "Hosted Invoice"}
-            </h1>
-            <p className="text-sm text-zinc-400">
-              Non-custodial payment link. Funds route directly to recipients on settlement.
-            </p>
-          </div>
-          <Tooltip
-            align="right"
-            content="Verify this MerchantSplitter contract on Stellar Expert."
-          >
-            <AddressChip
-              value={splitterId}
-              href={EXPLORER_CONTRACT_URL(splitterId)}
-              head={6}
-              tail={5}
-            />
-          </Tooltip>
-        </section>
-      ) : (
-        <section className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="space-y-1.5">
-            <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-[38px] sm:leading-tight">
-              One link. Instant splits.
-            </h1>
-            <p className="text-sm text-zinc-400">
-              Memo-free <span className="font-mono text-teal-300">W…</span> invoice links that split straight to every wallet.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:flex-nowrap">
-            <Tooltip
-              align="right"
-              content="View this MerchantSplitter contract on Stellar Expert."
-            >
-              <AddressChip
-                value={splitterId}
-                href={EXPLORER_CONTRACT_URL(splitterId)}
-                head={5}
-                tail={4}
-              />
-            </Tooltip>
-            {activeInvoice && onToggleClientMode && (
-              <Tooltip
-                align="right"
-                content="Preview the clean payment page your client sees."
-              >
-                <Button size="sm" variant="ghost" onClick={onToggleClientMode}>
-                  <Eye className="h-3.5 w-3.5" weight="duotone" />
-                  Client
-                </Button>
-              </Tooltip>
-            )}
-            {activeInvoice && (
-              <Tooltip align="right" content="Copy an HTML pay button snippet for your site or README.">
-                <Button size="sm" variant="ghost" onClick={() => copy("embed", embedSnippet)}>
-                  {copiedKey === "embed" ? (
-                    <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />
-                  ) : (
-                    <Code className="h-3.5 w-3.5" weight="bold" />
-                  )}
-                  {copiedKey === "embed" ? "Copied" : "Embed"}
-                </Button>
-              </Tooltip>
-            )}
-            {activeInvoice && (
-              <Button size="sm" variant="secondary" onClick={() => copy("share", shareUrl)}>
-                {copiedKey === "share" ? (
-                  <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />
-                ) : (
-                  <ShareNetwork className="h-3.5 w-3.5" weight="duotone" />
-                )}
-                {copiedKey === "share" ? "Copied" : "Share"}
-              </Button>
-            )}
-          </div>
-        </section>
-      )}
-
+    <div className="mx-auto max-w-4xl space-y-5">
       {!activeInvoice ? (
         <div className="surface-stage rounded-3xl p-10 text-center text-sm text-zinc-400">
           No invoice selected.
         </div>
       ) : (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            {!isClientMode && invoices.length > 1 ? (
-              <div ref={switcherRef} className="relative">
-                <button
-                  type="button"
-                  aria-haspopup="listbox"
-                  aria-expanded={switcherOpen}
-                  onClick={() => setSwitcherOpen((v) => !v)}
-                  className="surface-tile inline-flex cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-2 transition-colors hover:bg-elevated"
-                >
-                  <span className="font-mono text-xs text-zinc-400 tabular-nums">
-                    #{String(activeInvoice.id)}
-                  </span>
-                  <span className="text-sm font-medium text-zinc-100">
-                    {activeInvoice.memoLabel}
-                  </span>
-                  <StatusDot status={activeInvoice.status} />
-                  <CaretDown
-                    className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-150 ${
-                      switcherOpen ? "rotate-180" : ""
-                    }`}
-                    weight="bold"
-                  />
-                </button>
-
-                <AnimatePresence>
-                  {switcherOpen && (
-                    <motion.div
-                      role="listbox"
-                      initial={{ opacity: 0, y: 6, scale: 0.98 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: 4, scale: 0.98 }}
-                      transition={{ duration: 0.12 }}
-                      className="absolute left-0 top-full z-40 mt-2 max-h-64 w-80 overflow-y-auto rounded-2xl bg-[#161b26] p-1.5 shadow-[0_24px_60px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.08)]"
+        <>
+          <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                {!isClientMode && invoices.length > 1 ? (
+                  <div ref={switcherRef} className="relative lg:hidden">
+                    <button
+                      type="button"
+                      aria-haspopup="listbox"
+                      aria-expanded={switcherOpen}
+                      onClick={() => setSwitcherOpen((v) => !v)}
+                      className="surface-tile inline-flex cursor-pointer items-center gap-2 rounded-xl px-3 py-1.5 text-sm font-medium text-white"
                     >
-                      {invoices.map((inv) => {
-                        const active = activeInvoice.id === inv.id;
-                        const invToken = getTokenInfo(inv.token).symbol;
-                        const dotClass =
-                          inv.status === "Paid"
-                            ? "bg-teal-400"
-                            : inv.status === "Cancelled"
-                            ? "bg-zinc-500"
-                            : "bg-amber-400";
-                        return (
-                          <button
-                            key={String(inv.id)}
-                            type="button"
-                            role="option"
-                            aria-selected={active}
-                            onClick={() => {
-                              setReceipt(null);
-                              setErrorMsg(null);
-                              setDeltaStroops(null);
-                              onSelectInvoice(inv.id);
-                              setSwitcherOpen(false);
-                            }}
-                            className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
-                              active
-                                ? "bg-white/[0.1] text-white"
-                                : "text-zinc-300 hover:bg-white/[0.06] hover:text-white"
-                            }`}
-                          >
-                            <span className="flex min-w-0 items-center gap-2">
-                              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
-                              <span className="shrink-0 font-mono text-zinc-400 tabular-nums">
-                                #{String(inv.id)}
-                              </span>
-                              <span className="truncate font-medium">{inv.memoLabel}</span>
-                            </span>
-                            <span className="flex shrink-0 items-center gap-1.5">
-                              <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
-                                {inv.amount > 0n
-                                  ? `${formatTokenAmount(inv.amount)} ${invToken}`
-                                  : `Open · ${invToken}`}
-                              </span>
-                              {active && (
-                                <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />
-                              )}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            ) : (
-              <div className="flex items-center gap-3">
-                <span className="text-sm font-medium text-zinc-200">
-                  {isClientMode ? "Live payment split" : activeInvoice.memoLabel}
-                </span>
-                {!isClientMode && <StatusDot status={activeInvoice.status} />}
-              </div>
-            )}
-            <div className="flex flex-wrap items-center gap-2.5 text-xs text-zinc-500">
-              {expiryInfo && (
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium ${
-                    expiryInfo.expired
-                      ? "bg-rose-500/15 text-rose-300"
-                      : "bg-white/[0.05] text-zinc-300"
+                      <span className="font-mono text-xs text-zinc-400">
+                        #{String(activeInvoice.id)}
+                      </span>
+                      <span className="truncate">{activeInvoice.memoLabel}</span>
+                      <CaretDown
+                        className={`h-3.5 w-3.5 text-zinc-400 transition-transform ${
+                          switcherOpen ? "rotate-180" : ""
+                        }`}
+                        weight="bold"
+                      />
+                    </button>
+                    <AnimatePresence>
+                      {switcherOpen && (
+                        <motion.div
+                          role="listbox"
+                          initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                          transition={{ duration: 0.12 }}
+                          className="absolute left-0 top-full z-40 mt-2 max-h-64 w-72 overflow-y-auto rounded-2xl bg-[#161b26] p-1.5 shadow-[0_24px_60px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.08)]"
+                        >
+                          {invoices.map((inv) => {
+                            const active = activeInvoice.id === inv.id;
+                            const invToken = getTokenInfo(inv.token).symbol;
+                            const dotClass =
+                              inv.status === "Paid"
+                                ? "bg-teal-400"
+                                : inv.status === "Cancelled"
+                                ? "bg-zinc-500"
+                                : "bg-amber-400";
+                            return (
+                              <button
+                                key={String(inv.id)}
+                                type="button"
+                                role="option"
+                                aria-selected={active}
+                                onClick={() => {
+                                  setReceipt(null);
+                                  setErrorMsg(null);
+                                  setDeltaStroops(null);
+                                  onSelectInvoice(inv.id);
+                                  setSwitcherOpen(false);
+                                }}
+                                className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
+                                  active
+                                    ? "bg-white/[0.1] text-white"
+                                    : "text-zinc-300 hover:bg-white/[0.06] hover:text-white"
+                                }`}
+                              >
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+                                  <span className="truncate font-medium">{inv.memoLabel}</span>
+                                </span>
+                                <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+                                  {inv.amount > 0n
+                                    ? `${formatTokenAmount(inv.amount)} ${invToken}`
+                                    : `#${String(inv.id)}`}
+                                  {active && <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                ) : null}
+
+                <h1
+                  className={`text-2xl font-semibold tracking-tight text-white sm:text-[28px] ${
+                    !isClientMode && invoices.length > 1 ? "hidden lg:block" : "block"
                   }`}
                 >
-                  <Clock className="h-3 w-3" weight="duotone" />
-                  {expiryInfo.text}
+                  {activeInvoice.memoLabel}
+                </h1>
+                <span className="rounded-md bg-white/[0.05] px-1.5 py-0.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+                  #{String(activeInvoice.id)}
                 </span>
-              )}
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] text-zinc-300">
-                <Wallet className="h-3 w-3 text-teal-400" weight="duotone" />
-                {signerMode === "wallet"
-                  ? shortAddr(payerSigner.publicKey, 4, 4)
-                  : "Demo Payer"}
-              </span>
-              <span className="font-mono tabular-nums text-zinc-400">
-                {activeInvoice.paymentCount > 0
-                  ? `${formatTokenAmount(activeInvoice.totalPaid)} ${tokenInfo.symbol} routed`
-                  : activeInvoice.amount === 0n
-                  ? "Open amount"
-                  : `${formatTokenAmount(activeInvoice.amount)} ${tokenInfo.symbol} fixed`}
-              </span>
+                <StatusDot status={activeInvoice.status} />
+                {expiryInfo && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                      expiryInfo.expired
+                        ? "bg-rose-500/15 text-rose-300"
+                        : "bg-white/[0.05] text-zinc-300"
+                    }`}
+                  >
+                    <Clock className="h-3 w-3" weight="duotone" />
+                    {expiryInfo.text}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+                <AddressChip
+                  value={splitterId}
+                  href={EXPLORER_CONTRACT_URL(splitterId)}
+                  head={5}
+                  tail={4}
+                  className="px-2 py-0.5 text-[11px]"
+                />
+                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-400 tabular-nums">
+                  {activeInvoice.paymentCount > 0
+                    ? `${formatTokenAmount(activeInvoice.totalPaid)} ${tokenInfo.symbol} routed`
+                    : activeInvoice.amount === 0n
+                    ? "Open amount"
+                    : `${formatTokenAmount(activeInvoice.amount)} ${tokenInfo.symbol} fixed`}
+                </span>
+                <span className="hidden items-center gap-1 text-[11px] text-zinc-500 sm:inline-flex">
+                  <Wallet className="h-3 w-3 text-teal-400" weight="duotone" />
+                  {signerMode === "wallet" ? shortAddr(payerSigner.publicKey, 4, 4) : "Demo Payer"}
+                </span>
+              </div>
             </div>
-          </div>
 
-          <section className="surface-stage rounded-3xl p-5 sm:p-6 space-y-5">
+            {!isClientMode && (
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                {onToggleClientMode && (
+                  <Tooltip align="right" content="Preview the clean payment page your client sees.">
+                    <Button size="sm" variant="ghost" onClick={onToggleClientMode}>
+                      <Eye className="h-3.5 w-3.5" weight="duotone" />
+                      Client
+                    </Button>
+                  </Tooltip>
+                )}
+                <Tooltip align="right" content="Copy an HTML pay button snippet for your site or README.">
+                  <Button size="sm" variant="ghost" onClick={() => copy("embed", embedSnippet)}>
+                    {copiedKey === "embed" ? (
+                      <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />
+                    ) : (
+                      <Code className="h-3.5 w-3.5" weight="bold" />
+                    )}
+                    {copiedKey === "embed" ? "Copied" : "Embed"}
+                  </Button>
+                </Tooltip>
+                <Button size="sm" variant="secondary" onClick={() => copy("share", shareUrl)}>
+                  {copiedKey === "share" ? (
+                    <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />
+                  ) : (
+                    <ShareNetwork className="h-3.5 w-3.5" weight="duotone" />
+                  )}
+                  {copiedKey === "share" ? "Copied" : "Share"}
+                </Button>
+              </div>
+            )}
+          </section>
+
+          <div className="space-y-4">
+            <section className="surface-stage rounded-3xl p-5 sm:p-6 space-y-5">
             <WeirDiagram
               embedded
               muxedAddress={activeInvoice.muxedAddress}
@@ -804,7 +751,8 @@ export function LiveSplitView({
               payer={receiptModalData.payer}
             />
           )}
-        </div>
+          </div>
+        </>
       )}
     </div>
   );

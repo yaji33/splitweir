@@ -283,10 +283,15 @@ export function InvoicesView({
             <ArrowsClockwise className="h-3.5 w-3.5" weight="bold" />
             Refresh
           </Button>
-          {isOwner && (
+          {isOwner ? (
             <Button size="sm" variant="primary" onClick={onCreateNew}>
               <Plus className="h-3.5 w-3.5" weight="bold" />
               New invoice
+            </Button>
+          ) : (
+            <Button size="sm" variant="primary" onClick={onDeployOwn}>
+              <RocketLaunch className="h-3.5 w-3.5" weight="duotone" />
+              Deploy yours
             </Button>
           )}
         </div>
@@ -372,18 +377,6 @@ export function InvoicesView({
           </div>
         </Tooltip>
       </section>
-
-      {!isOwner && (
-        <div className="surface-tile flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs text-zinc-300">
-          <span>
-            Viewing public demo splitter — anyone can settle Flow B deposits, or deploy your own to issue invoices.
-          </span>
-          <Button size="sm" variant="primary" onClick={onDeployOwn}>
-            <RocketLaunch className="h-3.5 w-3.5" weight="duotone" />
-            Deploy yours
-          </Button>
-        </div>
-      )}
 
       {notice && (
         <div
