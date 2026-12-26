@@ -108,17 +108,26 @@ export function DashboardSkeleton() {
 
 export function CreateSkeleton() {
   return (
-    <div className="mx-auto max-w-5xl space-y-6" aria-busy="true" aria-label="Loading studio">
-      <div className="skeleton h-8 w-44 rounded-xl" />
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+    <div className="mx-auto max-w-5xl space-y-5" aria-busy="true" aria-label="Loading studio">
+      <div className="flex items-center justify-between">
+        <div className="skeleton h-8 w-44 rounded-xl" />
+        <div className="skeleton h-8 w-28 rounded-lg" />
+      </div>
+      <div className="surface-stage h-60 rounded-3xl p-6">
+        <div className="skeleton h-full w-full rounded-2xl" />
+      </div>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="surface-stage space-y-4 rounded-2xl p-6 lg:col-span-5">
           <div className="skeleton h-10 w-full rounded-xl" />
           <div className="skeleton h-10 w-full rounded-xl" />
-          <div className="skeleton h-24 w-full rounded-xl" />
-          <div className="skeleton h-12 w-full rounded-xl" />
+          <div className="skeleton h-10 w-full rounded-xl" />
+          <div className="skeleton h-10 w-full rounded-xl" />
         </div>
-        <div className="surface-stage h-72 rounded-3xl p-6 lg:col-span-7">
-          <div className="skeleton h-full w-full rounded-2xl" />
+        <div className="surface-stage space-y-3 rounded-2xl p-6 lg:col-span-7">
+          <div className="skeleton h-7 w-56 rounded-full" />
+          <div className="skeleton h-20 w-full rounded-xl" />
+          <div className="skeleton h-20 w-full rounded-xl" />
+          <div className="skeleton h-12 w-full rounded-xl" />
         </div>
       </div>
     </div>
