@@ -121,10 +121,6 @@ export function WeirDiagram({
     >
       <div
         aria-hidden="true"
-        className="weir-dot-grid pointer-events-none absolute inset-0 opacity-60"
-      />
-      <div
-        aria-hidden="true"
         className="pointer-events-none absolute -left-16 top-1/2 h-56 w-56 -translate-y-1/2 rounded-full bg-teal-500/10 blur-3xl transition-opacity duration-500"
         style={{ opacity: pulsing ? 0.9 : 0.45 }}
       />

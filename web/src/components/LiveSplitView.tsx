@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowRight,
-  Broadcast,
   CaretDown,
   Check,
   CheckCircle,
@@ -33,7 +32,7 @@ import {
   sendDirectDepositFlowB,
   settleDepositFlowB,
 } from "../lib/stellar";
-import { MuxNodeIcon, SplitFlowIcon, TerminalCodeIcon } from "./ui/Icons";
+import { LedgerStreamIcon, MuxNodeIcon, SplitFlowIcon, TerminalCodeIcon } from "./ui/Icons";
 import { AddressChip, Button, StatusDot, Tooltip } from "./ui/Primitives";
 import { CheckoutSkeleton } from "./ui/Skeletons";
 import { ReceiptModal } from "./ReceiptModal";
@@ -708,11 +707,7 @@ export function LiveSplitView({
           <section className="surface-stage rounded-2xl p-4 sm:p-5">
             <div className="mb-3 flex items-center justify-between gap-2 px-1">
               <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
-                <span className="relative flex h-2 w-2 items-center justify-center">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-teal-400 opacity-50" />
-                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-teal-400" />
-                </span>
-                <Broadcast className="h-4 w-4 text-teal-400" weight="duotone" />
+                <LedgerStreamIcon className="h-4 w-4 text-teal-400" />
                 <span>Recent on-chain activity</span>
               </div>
               {!isClientMode && (

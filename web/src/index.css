@@ -47,11 +47,6 @@
     0 10px 26px -12px rgba(0, 0, 0, 0.45);
 }
 
-@utility weir-dot-grid {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
-  background-size: 20px 20px;
-}
-
 @layer base {
   html {
     background-color: var(--color-obsidian);

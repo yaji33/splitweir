@@ -84,6 +84,15 @@ export function TerminalCodeIcon({ className }: IconProps) {
   );
 }
 
+export function LedgerStreamIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" className={cn("h-4 w-4", className)} fill="none" aria-hidden="true">
+      <path d="M4 6.5h11M4 12h16M4 17.5h11" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M16.5 4.2L19 6.5l-2.5 2.3M16.5 15.2l2.5 2.3-2.5 2.3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" strokeOpacity="0.85" />
+    </svg>
+  );
+}
+
 export function FlowChevronDownIcon({ className }: IconProps) {
   return (
     <svg viewBox="0 0 36 28" className={cn("h-7 w-9", className)} fill="none" aria-hidden="true">

@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowRight,
   ArrowsClockwise,
-  Broadcast,
   Broom,
   DownloadSimple,
   Plus,
@@ -37,7 +36,7 @@ import {
 } from "../lib/stellar";
 import { buildInvoicesCsv, downloadCsv } from "../lib/export";
 import { cn } from "../lib/cn";
-import { ContractPrismIcon, SplitFlowIcon } from "./ui/Icons";
+import { ContractPrismIcon, LedgerStreamIcon, SplitFlowIcon } from "./ui/Icons";
 import { AddressChip, Button, INPUT_CLASSES, StatusDot, Tooltip } from "./ui/Primitives";
 import { DashboardSkeleton } from "./ui/Skeletons";
 import { ReceiptModal } from "./ReceiptModal";
@@ -598,11 +597,7 @@ export function InvoicesView({
               content="Protocol 30 SAC transfer events tagging each incoming deposit with its invoice ID."
             >
               <div tabIndex={0} className="flex cursor-help items-center gap-2">
-                <span className="relative flex h-2 w-2 items-center justify-center">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-teal-400 opacity-50" />
-                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-teal-400" />
-                </span>
-                <Broadcast className="h-4 w-4 text-teal-400" weight="duotone" />
+                <LedgerStreamIcon className="h-4 w-4 text-teal-400" />
                 <h2 className="text-sm font-medium text-zinc-100">
                   Live to_muxed_id
                 </h2>
