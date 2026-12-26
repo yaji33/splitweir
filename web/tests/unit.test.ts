@@ -7,6 +7,7 @@ import {
   splitShareStroops,
 } from "../src/lib/config.ts";
 import { buildInvoicesCsv, sanitizeCsvCell } from "../src/lib/export.ts";
+import { computePayoutFlow } from "../src/lib/flow.ts";
 import { validateSplitDrafts } from "../src/lib/validation.ts";
 
 const G_A = "GB3XVW4M53P5N7K7B4Z6F7T6Z7M4K3H2G4F5D6S7A8Q9W0E1R2T3Y4U5";
@@ -129,5 +130,95 @@ test("validateSplitDrafts rejects invalid drafts, overlong roles, and accepts mi
       isValidTestAddr
     ),
     null
+  );
+});
+
+test("computePayoutFlow aggregates cumulative recipient shares with exact conservation and crossing-free order", () => {
+  const G_C = "GBHICW4M53P5N7K7B4Z6F7T6Z7M4K3H2G4F5D6S7A8Q9W0E1R2T3Y4U5";
+  const XLM = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+  const flow = computePayoutFlow([
+    {
+      id: 1003n,
+      token: XLM,
+      amount: 0n,
+      splits: [
+        { recipient: G_A, bps: 7_000, role: "Lead Studio" },
+        { recipient: G_B, bps: 2_000, role: "Tax Reserve" },
+        { recipient: C_SUB, bps: 1_000, role: "Sub-Team Weir" },
+      ],
+      memoLabel: "Open Studio Retainer",
+      status: "Open",
+      totalPaid: 100_000_000n,
+      paymentCount: 1,
+      createdAt: 0,
+      expiresAt: 0,
+      muxedAddress: "W1003",
+    },
+    {
+      id: 1002n,
+      token: XLM,
+      amount: 50_000_000n,
+      splits: [
+        { recipient: G_A, bps: 8_000, role: "Lead Studio" },
+        { recipient: G_B, bps: 2_000, role: "Tax Reserve" },
+      ],
+      memoLabel: "Permissionless Flow B",
+      status: "Paid",
+      totalPaid: 50_000_000n,
+      paymentCount: 1,
+      createdAt: 0,
+      expiresAt: 0,
+      muxedAddress: "W1002",
+    },
+    {
+      id: 1001n,
+      token: XLM,
+      amount: 100_000_000n,
+      splits: [
+        { recipient: G_A, bps: 7_000, role: "Lead Studio" },
+        { recipient: G_B, bps: 2_000, role: "Tax Reserve" },
+        { recipient: G_C, bps: 1_000, role: "Collaborator" },
+      ],
+      memoLabel: "Design Sprint 1001",
+      status: "Paid",
+      totalPaid: 100_000_000n,
+      paymentCount: 1,
+      createdAt: 0,
+      expiresAt: 0,
+      muxedAddress: "W1001",
+    },
+    {
+      id: 1004n,
+      token: XLM,
+      amount: 25_000_000n,
+      splits: [{ recipient: G_A, bps: 10_000, role: "Lead Studio" }],
+      memoLabel: "Unpaid Draft",
+      status: "Open",
+      totalPaid: 0n,
+      paymentCount: 0,
+      createdAt: 0,
+      expiresAt: 0,
+      muxedAddress: "W1004",
+    },
+  ]);
+
+  assert.equal(flow.tokenId, XLM);
+  assert.equal(flow.totalVolume, 250_000_000n);
+  assert.deepEqual(
+    flow.sources.map((s) => s.id),
+    [1003n, 1002n, 1001n]
+  );
+  assert.deepEqual(
+    flow.recipients.map((r) => [r.address, r.totalStroops, r.sharePct, r.invoiceCount]),
+    [
+      [G_A, 180_000_000n, 72, 3],
+      [G_B, 50_000_000n, 20, 3],
+      [C_SUB, 10_000_000n, 4, 1],
+      [G_C, 10_000_000n, 4, 1],
+    ]
+  );
+  assert.equal(
+    flow.links.reduce((acc, l) => acc + l.stroops, 0n),
+    flow.totalVolume
   );
 });

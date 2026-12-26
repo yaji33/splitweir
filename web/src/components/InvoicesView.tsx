@@ -40,6 +40,7 @@ import { cn } from "../lib/cn";
 import { ContractPrismIcon, LedgerStreamIcon, SplitFlowIcon } from "./ui/Icons";
 import { AddressChip, Button, INPUT_CLASSES, StatusDot, Tooltip } from "./ui/Primitives";
 import { DashboardSkeleton } from "./ui/Skeletons";
+import { PayoutFlowGraph } from "./PayoutFlowGraph";
 import { ReceiptModal } from "./ReceiptModal";
 
 const BAR_COLORS = ["#14b8a6", "#38bdf8", "#f59e0b", "#a78bfa", "#fb7185", "#34d399"];
@@ -408,6 +409,8 @@ export function InvoicesView({
           )}
         </div>
       )}
+
+      <PayoutFlowGraph invoices={allInvoices} onOpenInvoice={onOpenInvoice} />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <section className="surface-stage rounded-2xl p-4 sm:p-5 lg:col-span-7">
