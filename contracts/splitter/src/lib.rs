@@ -7,6 +7,8 @@ use soroban_sdk::{
 
 const BPS_DENOMINATOR: u32 = 10_000;
 const MAX_SPLITS: u32 = 10;
+const MAX_ROLE_LEN: u32 = 32;
+const MAX_MEMO_LEN: u32 = 64;
 
 const DAY_IN_LEDGERS: u32 = 17_280;
 const INSTANCE_LIFETIME_THRESHOLD: u32 = DAY_IN_LEDGERS;
@@ -29,6 +31,8 @@ pub enum SplitweirError {
     MissingMuxedId = 9,
     InsufficientBalance = 10,
     ArithmeticOverflow = 11,
+    InvoiceExpired = 12,
+    InvalidMetadata = 13,
 }
 
 #[contracttype]
@@ -36,6 +40,7 @@ pub enum SplitweirError {
 pub struct SplitRule {
     pub recipient: Address,
     pub bps: u32,
+    pub role: String,
 }
 
 #[contracttype]
@@ -59,6 +64,7 @@ pub struct Invoice {
     pub total_paid: i128,
     pub payment_count: u32,
     pub created_at: u64,
+    pub expires_at: u64,
 }
 
 // Storage keys must never contain MuxedAddress (CAP-84 host rejection).
@@ -135,6 +141,7 @@ impl MerchantSplitter {
         amount: i128,
         splits: Vec<SplitRule>,
         memo_label: String,
+        expires_at: u64,
     ) -> Result<Invoice, SplitweirError> {
         let owner = read_owner(&env);
         owner.require_auth();
@@ -142,6 +149,14 @@ impl MerchantSplitter {
 
         if amount < 0 {
             return Err(SplitweirError::InvalidAmount);
+        }
+        if memo_label.len() > MAX_MEMO_LEN {
+            return Err(SplitweirError::InvalidMetadata);
+        }
+
+        let now = env.ledger().timestamp();
+        if expires_at > 0 && expires_at <= now {
+            return Err(SplitweirError::InvoiceExpired);
         }
 
         validate_splits(&env, &splits)?;
@@ -160,7 +175,8 @@ impl MerchantSplitter {
             status: InvoiceStatus::Open,
             total_paid: 0,
             payment_count: 0,
-            created_at: env.ledger().timestamp(),
+            created_at: now,
+            expires_at,
         };
 
         env.storage().persistent().set(&key, &invoice);
@@ -259,20 +275,21 @@ impl MerchantSplitter {
             .get(&key)
             .ok_or(SplitweirError::InvoiceNotFound)?;
 
-        if invoice.status != InvoiceStatus::Open {
-            return Err(SplitweirError::InvoiceNotOpen);
-        }
+        let now = env.ledger().timestamp();
+        ensure_open_and_unexpired(&invoice, now)?;
         if invoice.token != token {
             return Err(SplitweirError::TokenMismatch);
         }
         validate_payment_amount(&invoice, amount)?;
 
+        let splits = invoice.splits.clone();
+        // CEI: persist payment state before external token calls.
+        record_payment(&env, &key, &mut invoice, amount)?;
+
         let token_client = token::Client::new(&env, &token);
         token_client.transfer(&payer, &muxed_dest, &amount);
 
-        disburse_splits(&env, &token_client, &self_addr, &invoice.splits, amount)?;
-
-        record_payment(&env, &key, &mut invoice, amount)?;
+        disburse_splits(&token_client, &self_addr, &splits, amount)?;
 
         InvoicePaid {
             invoice_id,
@@ -280,16 +297,20 @@ impl MerchantSplitter {
             actor: payer,
             amount,
             flow: 1,
-            timestamp: env.ledger().timestamp(),
+            timestamp: now,
         }
         .publish(&env);
 
         Ok(())
     }
 
-    pub fn settle_deposit(env: Env, invoice_id: u64, amount: i128) -> Result<(), SplitweirError> {
-        let owner = read_owner(&env);
-        owner.require_auth();
+    pub fn settle_deposit(
+        env: Env,
+        caller: Address,
+        invoice_id: u64,
+        amount: i128,
+    ) -> Result<(), SplitweirError> {
+        caller.require_auth();
         bump_instance(&env);
 
         let key = DataKey::Invoice(invoice_id);
@@ -299,29 +320,30 @@ impl MerchantSplitter {
             .get(&key)
             .ok_or(SplitweirError::InvoiceNotFound)?;
 
-        if invoice.status != InvoiceStatus::Open {
-            return Err(SplitweirError::InvoiceNotOpen);
-        }
+        let now = env.ledger().timestamp();
+        ensure_open_and_unexpired(&invoice, now)?;
         validate_payment_amount(&invoice, amount)?;
 
         let self_addr = env.current_contract_address();
-        let token_client = token::Client::new(&env, &invoice.token);
+        let token = invoice.token.clone();
+        let splits = invoice.splits.clone();
+        let token_client = token::Client::new(&env, &token);
         if token_client.balance(&self_addr) < amount {
             return Err(SplitweirError::InsufficientBalance);
         }
 
-        disburse_splits(&env, &token_client, &self_addr, &invoice.splits, amount)?;
-
-        let token = invoice.token.clone();
+        // CEI: persist payment state before external token calls.
         record_payment(&env, &key, &mut invoice, amount)?;
+
+        disburse_splits(&token_client, &self_addr, &splits, amount)?;
 
         InvoicePaid {
             invoice_id,
             token,
-            actor: owner,
+            actor: caller,
             amount,
             flow: 2,
-            timestamp: env.ledger().timestamp(),
+            timestamp: now,
         }
         .publish(&env);
 
@@ -385,6 +407,16 @@ fn bump_persistent(env: &Env, key: &DataKey) {
         .extend_ttl(key, PERSISTENT_LIFETIME_THRESHOLD, PERSISTENT_BUMP_AMOUNT);
 }
 
+fn ensure_open_and_unexpired(invoice: &Invoice, now: u64) -> Result<(), SplitweirError> {
+    if invoice.status != InvoiceStatus::Open {
+        return Err(SplitweirError::InvoiceNotOpen);
+    }
+    if invoice.expires_at > 0 && now > invoice.expires_at {
+        return Err(SplitweirError::InvoiceExpired);
+    }
+    Ok(())
+}
+
 fn validate_splits(env: &Env, splits: &Vec<SplitRule>) -> Result<(), SplitweirError> {
     let len = splits.len();
     if len == 0 || len > MAX_SPLITS {
@@ -398,6 +430,9 @@ fn validate_splits(env: &Env, splits: &Vec<SplitRule>) -> Result<(), SplitweirEr
         let split = splits.get(i).ok_or(SplitweirError::InvalidSplits)?;
         if split.bps == 0 || split.recipient == self_addr {
             return Err(SplitweirError::InvalidSplits);
+        }
+        if split.role.len() > MAX_ROLE_LEN {
+            return Err(SplitweirError::InvalidMetadata);
         }
         sum = sum
             .checked_add(split.bps)
@@ -424,7 +459,6 @@ fn validate_payment_amount(invoice: &Invoice, amount: i128) -> Result<(), Splitw
 
 // Integer-division dust is assigned deterministically to splits[0].
 fn disburse_splits(
-    env: &Env,
     token_client: &token::Client,
     self_addr: &Address,
     splits: &Vec<SplitRule>,
@@ -458,7 +492,6 @@ fn disburse_splits(
         token_client.transfer(self_addr, &dest, &primary_share);
     }
 
-    let _ = env;
     Ok(())
 }
 

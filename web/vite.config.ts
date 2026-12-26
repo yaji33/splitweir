@@ -18,10 +18,18 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          react: ["react", "react-dom"],
-          motion: ["motion"],
-          stellar: ["@stellar/stellar-sdk", "buffer"],
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("@phosphor-icons")) return "icons";
+          if (id.includes("motion")) return "motion";
+          if (id.includes("@stellar/stellar-base") || id.includes("node_modules/buffer")) {
+            return "stellar-base";
+          }
+          if (id.includes("@stellar/stellar-sdk") || id.includes("@stellar/freighter-api")) {
+            return "stellar-sdk";
+          }
+          if (id.includes("react-dom") || id.includes("/react/")) return "react";
+          return undefined;
         },
       },
     },

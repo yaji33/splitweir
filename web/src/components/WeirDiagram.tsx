@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, CopySimple, QrCode, Waves } from "@phosphor-icons/react";
+import { Check, CopySimple, DownloadSimple, QrCode, Waves } from "@phosphor-icons/react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   EXPLORER_ACCOUNT_URL,
@@ -63,6 +63,22 @@ export function WeirDiagram({
 }: WeirDiagramProps) {
   const [qrOpen, setQrOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const qrWrapRef = useRef<HTMLDivElement>(null);
+
+  const downloadQrSvg = () => {
+    const svg = qrWrapRef.current?.querySelector("svg");
+    if (!svg) return;
+    const serialized = new XMLSerializer().serializeToString(svg);
+    const blob = new Blob([serialized], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `splitweir-invoice-${invoiceId !== undefined ? String(invoiceId) : "preview"}.svg`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   const validBpsSum = splits.reduce((a, b) => a + (Number.isFinite(b.bps) ? b.bps : 0), 0);
   const shares =
@@ -252,7 +268,7 @@ export function WeirDiagram({
               const recipientLabel = isValidAddr
                 ? shortAddr(s.recipient, 5, 4)
                 : `Channel ${idx + 1}`;
-              const role = recipientRoles?.[idx]?.trim();
+              const role = s.role?.trim() || recipientRoles?.[idx]?.trim();
               const liveBal =
                 isValidAddr && recipientBalances ? recipientBalances[s.recipient] : undefined;
               const delta = deltaStroops?.[idx] ?? 0n;
@@ -388,16 +404,24 @@ export function WeirDiagram({
             className="overflow-hidden"
           >
             <div className="mt-5 flex flex-col items-start gap-4 rounded-xl bg-black/30 p-4 sm:flex-row sm:items-center">
-              <div className="rounded-xl bg-white p-2">
+              <div ref={qrWrapRef} className="rounded-xl bg-white p-2">
                 <QRCodeSVG value={muxedAddress} size={96} />
               </div>
-              <div className="min-w-0 space-y-1.5">
+              <div className="min-w-0 flex-1 space-y-2">
                 <div className="text-xs font-medium text-zinc-300">
                   CAP-84 deposit address · no memo
                 </div>
                 <p className="break-all font-mono text-[11px] leading-relaxed text-zinc-400">
                   {muxedAddress}
                 </p>
+                <button
+                  type="button"
+                  onClick={downloadQrSvg}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-zinc-200 ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.12] hover:text-teal-300"
+                >
+                  <DownloadSimple className="h-3.5 w-3.5" weight="bold" />
+                  Download SVG
+                </button>
               </div>
             </div>
           </motion.div>

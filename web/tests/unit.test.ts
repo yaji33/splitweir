@@ -1,17 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  formatExpiry,
   formatTokenAmount,
   parseTokenAmount,
   splitShareStroops,
 } from "../src/lib/config.ts";
 import { buildInvoicesCsv, sanitizeCsvCell } from "../src/lib/export.ts";
-import { parseUrlRoles, validateSplitDrafts } from "../src/lib/validation.ts";
+import { validateSplitDrafts } from "../src/lib/validation.ts";
 
 const G_A = "GB3XVW4M53P5N7K7B4Z6F7T6Z7M4K3H2G4F5D6S7A8Q9W0E1R2T3Y4U5";
 const G_B = "GAYMQW4M53P5N7K7B4Z6F7T6Z7M4K3H2G4F5D6S7A8Q9W0E1R2T3Y4U5";
-const C_SUB = "CAADCVYZZEHMH42CK6XFB4C3XUV32CS7DUCZDUTHKR4TFRE7P7BKVZZC";
-const C_SELF = "CBTIV6XCKF2LA3K7SWJMHOI4WYH3SUUQE4FOKMJSIBGHVFTDVVNZE6LQ";
+const C_SUB = "CDZSYPXVSSNNRMXEKCPLM3KIO3W7DJY6SFOO2TPF27YK3G54E4MYZLEX";
+const C_SELF = "CA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQPFE";
 
 const isValidTestAddr = (a) =>
   (a.startsWith("G") || a.startsWith("C")) && a.length === 56;
@@ -48,6 +49,15 @@ test("parseTokenAmount and formatTokenAmount handle edge cases strictly", () => 
   assert.equal(formatTokenAmount(10_000_000n), "1");
 });
 
+test("formatExpiry handles no-expiry, active, and expired timestamps", () => {
+  assert.equal(formatExpiry(0, 1_000), null);
+  assert.deepEqual(formatExpiry(1_000, 1_000), { text: "Expired", expired: true });
+  assert.deepEqual(formatExpiry(900, 1_000), { text: "Expired", expired: true });
+  assert.deepEqual(formatExpiry(2_800, 1_000), { text: "Due in 30m", expired: false });
+  assert.deepEqual(formatExpiry(8_200, 1_000), { text: "Due in 2h", expired: false });
+  assert.deepEqual(formatExpiry(173_800, 1_000), { text: "Due in 2d", expired: false });
+});
+
 test("sanitizeCsvCell and buildInvoicesCsv neutralize formula injection", () => {
   assert.equal(
     sanitizeCsvCell('=HYPERLINK("http://evil","x")'),
@@ -69,13 +79,14 @@ test("sanitizeCsvCell and buildInvoicesCsv neutralize formula injection", () => 
         id: 1n,
         token: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
         amount: 10_000_000n,
-        splits: [{ recipient: G_A, bps: 10_000 }],
+        splits: [{ recipient: G_A, bps: 10_000, role: "Studio" }],
         memoLabel: "=SUM(A1:A2)",
         status: "Open",
         totalPaid: 0n,
         paymentCount: 0,
         createdAt: 0,
-        muxedAddress: "WBTIV6XCKF2LA3K7SWJMHOI4WYH3SUUQE4FOKMJSIBGHVFTDVVNZEAAAAAAAAAAD5FNLG",
+        expiresAt: 0,
+        muxedAddress: "WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5GMS4",
       },
     ],
     []
@@ -83,7 +94,7 @@ test("sanitizeCsvCell and buildInvoicesCsv neutralize formula injection", () => 
   assert.ok(csv.includes("'=SUM(A1:A2)"));
 });
 
-test("validateSplitDrafts rejects invalid drafts and accepts mixed G/C recipients", () => {
+test("validateSplitDrafts rejects invalid drafts, overlong roles, and accepts mixed G/C recipients", () => {
   assert.ok(validateSplitDrafts([], C_SELF, isValidTestAddr));
   const eleven = Array.from({ length: 11 }, () => ({ recipient: G_A, bps: 909 }));
   assert.ok(validateSplitDrafts(eleven, C_SELF, isValidTestAddr));
@@ -97,6 +108,13 @@ test("validateSplitDrafts rejects invalid drafts and accepts mixed G/C recipient
       isValidTestAddr
     )
   );
+  assert.ok(
+    validateSplitDrafts(
+      [{ recipient: G_A, bps: 10_000, role: "A".repeat(33) }],
+      C_SELF,
+      isValidTestAddr
+    )
+  );
   assert.ok(validateSplitDrafts([{ recipient: G_A, bps: 9_999 }], C_SELF, isValidTestAddr));
   assert.ok(validateSplitDrafts([{ recipient: C_SELF, bps: 10_000 }], C_SELF, isValidTestAddr));
   assert.ok(validateSplitDrafts([{ recipient: "BAD", bps: 10_000 }], C_SELF, isValidTestAddr));
@@ -104,24 +122,12 @@ test("validateSplitDrafts rejects invalid drafts and accepts mixed G/C recipient
   assert.equal(
     validateSplitDrafts(
       [
-        { recipient: G_A, bps: 7_000 },
-        { recipient: C_SUB, bps: 3_000 },
+        { recipient: G_A, bps: 7_000, role: "Lead Studio" },
+        { recipient: C_SUB, bps: 3_000, role: "Sub-Team Weir" },
       ],
       C_SELF,
       isValidTestAddr
     ),
     null
   );
-});
-
-test("parseUrlRoles strips control chars, truncates, and caps length", () => {
-  assert.equal(parseUrlRoles(null), null);
-  assert.equal(parseUrlRoles(" , , "), null);
-  const parsed = parseUrlRoles(
-    "Studio\x00\x07,Tax\x1fVault," + "A".repeat(40) + ",r4,r5,r6,r7,r8,r9,r10,r11"
-  );
-  assert.equal(parsed?.length, 10);
-  assert.equal(parsed?.[0], "Studio");
-  assert.equal(parsed?.[1], "TaxVault");
-  assert.equal(parsed?.[2].length, 24);
 });

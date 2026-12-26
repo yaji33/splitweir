@@ -53,10 +53,12 @@ fn test_factory_deploys_merchant_and_executes_flow_a() {
             splitter_wasm::SplitRule {
                 recipient: merchant.clone(),
                 bps: 8000,
+                role: String::from_str(&env, "Merchant"),
             },
             splitter_wasm::SplitRule {
                 recipient: tax.clone(),
                 bps: 2000,
+                role: String::from_str(&env, "Tax"),
             },
         ],
     );
@@ -67,6 +69,7 @@ fn test_factory_deploys_merchant_and_executes_flow_a() {
         &10_000,
         &splits,
         &String::from_str(&env, "Factory E2E #1001"),
+        &0,
     );
 
     let muxed_dest = MuxedAddress::new(splitter_addr.clone(), 1001);

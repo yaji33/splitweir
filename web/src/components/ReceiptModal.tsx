@@ -213,7 +213,7 @@ export function ReceiptModal({
                   </thead>
                   <tbody className="divide-y divide-white/[0.05]">
                     {invoice.splits.map((s, idx) => {
-                      const role = recipientRoles?.[idx]?.trim();
+                      const role = s.role?.trim() || recipientRoles?.[idx]?.trim();
                       const isContract = s.recipient.startsWith("C");
                       const href = isContract
                         ? EXPLORER_CONTRACT_URL(s.recipient)

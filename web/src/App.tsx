@@ -1,13 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { Keypair } from "@stellar/stellar-sdk";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { Key, Wallet, Warning } from "@phosphor-icons/react";
-import {
-  CONFIG,
-  DEMO_RECIPIENT_ROLES,
-  EXPLORER_CONTRACT_URL,
-  shortAddr,
-} from "./lib/config";
+import { CONFIG, EXPLORER_CONTRACT_URL, shortAddr } from "./lib/config";
 import {
   type MuxedDepositEvent,
   type SplitterState,
@@ -24,14 +19,17 @@ import {
   createFreighterSigner,
 } from "./lib/wallet";
 import { LiveSplitView } from "./components/LiveSplitView";
-import { InvoicesView } from "./components/InvoicesView";
-import { DeployStudio } from "./components/DeployStudio";
 import { AddressChip, Button, Tooltip } from "./components/ui/Primitives";
-import { parseUrlRoles } from "./lib/validation";
+
+const InvoicesView = lazy(() =>
+  import("./components/InvoicesView").then((m) => ({ default: m.InvoicesView }))
+);
+const DeployStudio = lazy(() =>
+  import("./components/DeployStudio").then((m) => ({ default: m.DeployStudio }))
+);
 
 const STORAGE_MERCHANT = "splitweir_demo_merchant_seed";
 const STORAGE_PAYER = "splitweir_demo_payer_seed";
-const STORAGE_ROLES = "splitweir_roles_v1";
 
 type ViewTab = "live" | "invoices" | "deploy";
 
@@ -55,15 +53,6 @@ function getOrCreateKeypair(storageKey: string): Keypair {
   return kp;
 }
 
-function loadRolesMap(): Record<string, string[]> {
-  try {
-    const raw = localStorage.getItem(STORAGE_ROLES);
-    if (raw) return JSON.parse(raw) as Record<string, string[]>;
-  } catch {
-  }
-  return {};
-}
-
 export default function App() {
   const initialParams = new URLSearchParams(window.location.search);
   const initialSplitter =
@@ -72,7 +61,6 @@ export default function App() {
       : CONFIG.demoSplitterContractId;
   const initialInvoiceParam = initialParams.get("invoice");
   const initialClientMode = initialParams.get("mode") === "pay";
-  const initialUrlRoles = parseUrlRoles(initialParams.get("roles"));
 
   const [tab, setTab] = useState<ViewTab>("live");
   const [clientMode, setClientMode] = useState(initialClientMode);
@@ -83,8 +71,6 @@ export default function App() {
     }
     return CONFIG.defaultOpenInvoiceId;
   });
-
-  const [rolesMap, setRolesMap] = useState<Record<string, string[]>>(loadRolesMap);
 
   const [merchantKp, setMerchantKp] = useState<Keypair>(() =>
     getOrCreateKeypair(STORAGE_MERCHANT)
@@ -152,41 +138,6 @@ export default function App() {
       window.history.replaceState({}, "", url.toString());
     },
     []
-  );
-
-  const saveInvoiceRoles = useCallback(
-    (splitterId: string, invoiceId: bigint, roles: string[]) => {
-      const key = `${splitterId}:${String(invoiceId)}`;
-      setRolesMap((prev) => {
-        const next = { ...prev, [key]: roles };
-        try {
-          localStorage.setItem(STORAGE_ROLES, JSON.stringify(next));
-        } catch {
-        }
-        return next;
-      });
-    },
-    []
-  );
-
-  const getRecipientRoles = useCallback(
-    (splitterId: string, invoiceId: bigint): string[] | undefined => {
-      const saved = rolesMap[`${splitterId}:${String(invoiceId)}`];
-      if (saved && saved.some((r) => r.trim().length > 0)) return saved;
-      if (
-        initialUrlRoles &&
-        splitterId === initialSplitter &&
-        initialInvoiceParam &&
-        String(invoiceId) === initialInvoiceParam
-      ) {
-        return initialUrlRoles;
-      }
-      if (splitterId === CONFIG.demoSplitterContractId) {
-        return DEMO_RECIPIENT_ROLES;
-      }
-      return undefined;
-    },
-    [rolesMap, initialUrlRoles, initialSplitter, initialInvoiceParam]
   );
 
   useEffect(() => {
@@ -331,11 +282,7 @@ export default function App() {
               }}
               className="flex shrink-0 cursor-pointer items-center gap-2.5"
             >
-              <svg
-                viewBox="0 0 32 32"
-                className="h-7 w-7 shrink-0"
-                aria-hidden="true"
-              >
+              <svg viewBox="0 0 32 32" className="h-7 w-7 shrink-0" aria-hidden="true">
                 <rect width="32" height="32" rx="8" fill="#171a21" />
                 <path
                   d="M7 16h6c3 0 4-6 8-6h4M13 16c3 0 4 6 8 6h4"
@@ -586,11 +533,6 @@ export default function App() {
                   isWrongNetwork={isWrongNetwork}
                   deposits={deposits}
                   isClientMode={clientMode}
-                  recipientRoles={
-                    activeInvoice
-                      ? getRecipientRoles(activeSplitterId, activeInvoice.id)
-                      : undefined
-                  }
                   loadingState={loadingState}
                   onSelectInvoice={(id) => {
                     setSelectedInvoiceId(id);
@@ -618,65 +560,77 @@ export default function App() {
               )}
 
               {!clientMode && tab === "invoices" && (
-                <InvoicesView
-                  splitterState={splitterState}
-                  activeSplitterId={activeSplitterId}
-                  merchantSigner={merchantSigner}
-                  signerMode={activeMode}
-                  isWrongNetwork={isWrongNetwork}
-                  deposits={deposits}
-                  eventsError={eventsError}
-                  loadingState={loadingState}
-                  loadingEvents={loadingEvents}
-                  getRecipientRoles={getRecipientRoles}
-                  onOpenInvoice={(id) => {
-                    setSelectedInvoiceId(id);
-                    setTab("live");
-                    syncUrl(activeSplitterId, id, "live", false);
-                  }}
-                  onSelectSplitter={(id) => {
-                    setActiveSplitterId(id);
-                    syncUrl(id, null, "invoices", false);
-                  }}
-                  onCreateNew={() => {
-                    setTab("deploy");
-                    syncUrl(activeSplitterId, null, "deploy", false);
-                  }}
-                  onDeployOwn={() => {
-                    setTab("deploy");
-                    syncUrl(activeSplitterId, null, "deploy", false);
-                  }}
-                  onRefresh={async () => {
-                    await Promise.all([refreshState(), refreshBalances()]);
-                  }}
-                  onRefreshEvents={refreshEvents}
-                  onEnsureMerchantFunded={ensureMerchantFunded}
-                />
+                <Suspense
+                  fallback={
+                    <div className="mx-auto max-w-4xl rounded-2xl bg-surface p-10 text-center text-sm text-zinc-500 ring-1 ring-white/[0.06]">
+                      Loading dashboard…
+                    </div>
+                  }
+                >
+                  <InvoicesView
+                    splitterState={splitterState}
+                    activeSplitterId={activeSplitterId}
+                    merchantSigner={merchantSigner}
+                    signerMode={activeMode}
+                    isWrongNetwork={isWrongNetwork}
+                    deposits={deposits}
+                    eventsError={eventsError}
+                    loadingState={loadingState}
+                    loadingEvents={loadingEvents}
+                    onOpenInvoice={(id) => {
+                      setSelectedInvoiceId(id);
+                      setTab("live");
+                      syncUrl(activeSplitterId, id, "live", false);
+                    }}
+                    onSelectSplitter={(id) => {
+                      setActiveSplitterId(id);
+                      syncUrl(id, null, "invoices", false);
+                    }}
+                    onCreateNew={() => {
+                      setTab("deploy");
+                      syncUrl(activeSplitterId, null, "deploy", false);
+                    }}
+                    onDeployOwn={() => {
+                      setTab("deploy");
+                      syncUrl(activeSplitterId, null, "deploy", false);
+                    }}
+                    onRefresh={async () => {
+                      await Promise.all([refreshState(), refreshBalances()]);
+                    }}
+                    onRefreshEvents={refreshEvents}
+                    onEnsureMerchantFunded={ensureMerchantFunded}
+                  />
+                </Suspense>
               )}
 
               {!clientMode && tab === "deploy" && (
-                <DeployStudio
-                  splitterState={splitterState}
-                  activeSplitterId={activeSplitterId}
-                  merchantSigner={merchantSigner}
-                  defaultSecondaryAddress={
-                    activeMode === "freighter" ? payerKp.publicKey() : payerKp.publicKey()
+                <Suspense
+                  fallback={
+                    <div className="mx-auto max-w-4xl rounded-2xl bg-surface p-10 text-center text-sm text-zinc-500 ring-1 ring-white/[0.06]">
+                      Loading studio…
+                    </div>
                   }
-                  signerMode={activeMode}
-                  isWrongNetwork={isWrongNetwork}
-                  onSelectSplitter={(id) => {
-                    setActiveSplitterId(id);
-                    syncUrl(id, null, "deploy", false);
-                  }}
-                  onInvoiceCreated={async (id) => {
-                    await Promise.all([refreshState(), refreshBalances()]);
-                    setSelectedInvoiceId(id);
-                    setTab("live");
-                    syncUrl(activeSplitterId, id, "live", false);
-                  }}
-                  onSaveInvoiceRoles={saveInvoiceRoles}
-                  onEnsureMerchantFunded={ensureMerchantFunded}
-                />
+                >
+                  <DeployStudio
+                    splitterState={splitterState}
+                    activeSplitterId={activeSplitterId}
+                    merchantSigner={merchantSigner}
+                    defaultSecondaryAddress={payerKp.publicKey()}
+                    signerMode={activeMode}
+                    isWrongNetwork={isWrongNetwork}
+                    onSelectSplitter={(id) => {
+                      setActiveSplitterId(id);
+                      syncUrl(id, null, "deploy", false);
+                    }}
+                    onInvoiceCreated={async (id) => {
+                      await Promise.all([refreshState(), refreshBalances()]);
+                      setSelectedInvoiceId(id);
+                      setTab("live");
+                      syncUrl(activeSplitterId, id, "live", false);
+                    }}
+                    onEnsureMerchantFunded={ensureMerchantFunded}
+                  />
+                </Suspense>
               )}
             </motion.div>
           </AnimatePresence>

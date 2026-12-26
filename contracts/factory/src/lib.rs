@@ -79,7 +79,10 @@ impl SplitweirFactory {
             .unwrap_or(0);
         env.storage()
             .instance()
-            .set(&DataKey::TotalDeployed, &(total + 1));
+            .set(
+                &DataKey::TotalDeployed,
+                &(total.checked_add(1).expect("deployed count overflow")),
+            );
 
         MerchantDeployed {
             owner,

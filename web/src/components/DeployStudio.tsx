@@ -80,7 +80,6 @@ interface DeployStudioProps {
   isWrongNetwork: boolean;
   onSelectSplitter: (id: string) => void;
   onInvoiceCreated: (invoiceId: bigint) => Promise<void>;
-  onSaveInvoiceRoles: (splitterId: string, invoiceId: bigint, roles: string[]) => void;
   onEnsureMerchantFunded: () => Promise<void>;
 }
 
@@ -91,6 +90,7 @@ interface DraftSplit {
 }
 
 type AssetChoice = "XLM" | "USDC" | "CUSTOM";
+type ExpiryChoice = "0" | "86400" | "604800" | "2592000";
 
 export function DeployStudio({
   splitterState,
@@ -101,7 +101,6 @@ export function DeployStudio({
   isWrongNetwork,
   onSelectSplitter,
   onInvoiceCreated,
-  onSaveInvoiceRoles,
   onEnsureMerchantFunded,
 }: DeployStudioProps) {
   const isOwner = splitterState?.owner === merchantSigner.publicKey;
@@ -111,6 +110,7 @@ export function DeployStudio({
   );
   const [memoLabel, setMemoLabel] = useState("Studio Retainer");
   const [assetChoice, setAssetChoice] = useState<AssetChoice>("XLM");
+  const [expiryChoice, setExpiryChoice] = useState<ExpiryChoice>("0");
   const [customTokenId, setCustomTokenId] = useState("");
   const [amountInput, setAmountInput] = useState("5");
   const [isOpenAmount, setIsOpenAmount] = useState(false);
@@ -250,7 +250,11 @@ export function DeployStudio({
       return;
     }
     const splitError = validateSplitDrafts(
-      splits.map((s, idx) => ({ recipient: s.recipient, bps: parsedBps[idx] })),
+      splits.map((s, idx) => ({
+        recipient: s.recipient,
+        bps: parsedBps[idx],
+        role: s.role,
+      })),
       activeSplitterId,
       isValidStellarAddress
     );
@@ -279,6 +283,9 @@ export function DeployStudio({
         setBusyText("Confirm in Freighter…");
       }
       const id = BigInt(invoiceIdInput.trim());
+      const expirySeconds = Number(expiryChoice);
+      const expiresAt =
+        expirySeconds > 0 ? Math.floor(Date.now() / 1000) + expirySeconds : 0;
       const { txHash } = await createInvoice(merchantSigner, activeSplitterId, {
         invoiceId: id,
         token: selectedTokenId,
@@ -286,14 +293,11 @@ export function DeployStudio({
         splits: splits.map((s, idx) => ({
           recipient: s.recipient.trim(),
           bps: parsedBps[idx],
+          role: s.role.trim(),
         })),
         memoLabel,
+        expiresAt,
       });
-      onSaveInvoiceRoles(
-        activeSplitterId,
-        id,
-        splits.map((s) => s.role.trim())
-      );
       setLastTx(txHash);
       setInvoiceIdInput(String(Number(id) + 1));
       await onInvoiceCreated(id);
@@ -453,16 +457,34 @@ export function DeployStudio({
             </div>
           </div>
 
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-400">
-              Label
-            </label>
-            <input
-              className={INPUT_CLASSES}
-              value={memoLabel}
-              onChange={(e) => setMemoLabel(e.target.value)}
-              placeholder="Design sprint"
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+                Label
+              </label>
+              <input
+                className={INPUT_CLASSES}
+                value={memoLabel}
+                onChange={(e) => setMemoLabel(e.target.value)}
+                placeholder="Design sprint"
+                maxLength={64}
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+                Expiry
+              </label>
+              <select
+                value={expiryChoice}
+                onChange={(e) => setExpiryChoice(e.target.value as ExpiryChoice)}
+                className={cn(INPUT_CLASSES, "text-xs")}
+              >
+                <option value="0">No expiry</option>
+                <option value="86400">24 hours</option>
+                <option value="604800">7 days</option>
+                <option value="2592000">30 days</option>
+              </select>
+            </div>
           </div>
 
           <div className="space-y-2.5 pt-1">

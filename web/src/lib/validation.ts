@@ -1,14 +1,5 @@
-export function parseUrlRoles(raw: string | null): string[] | null {
-  if (!raw) return null;
-  const items = raw
-    .split(",")
-    .slice(0, 10)
-    .map((r) => r.replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 24));
-  return items.some((r) => r.length > 0) ? items : null;
-}
-
 export function validateSplitDrafts(
-  splits: { recipient: string; bps: number }[],
+  splits: { recipient: string; bps: number; role?: string }[],
   selfContractId: string,
   isValidAddress: (addr: string) => boolean
 ): string | null {
@@ -23,6 +14,9 @@ export function validateSplitDrafts(
   for (const s of splits) {
     if (!Number.isInteger(s.bps) || s.bps <= 0) {
       return "Every recipient split must be greater than 0%.";
+    }
+    if (s.role && s.role.trim().length > 32) {
+      return "Recipient role labels must be 32 characters or fewer.";
     }
     const addr = s.recipient.trim();
     if (!isValidAddress(addr)) {

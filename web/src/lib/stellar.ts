@@ -20,6 +20,7 @@ export type InvoiceStatusName = "Open" | "Paid" | "Cancelled";
 export interface SplitRule {
   recipient: string;
   bps: number;
+  role?: string;
 }
 
 export interface InvoiceRecord {
@@ -32,6 +33,7 @@ export interface InvoiceRecord {
   totalPaid: bigint;
   paymentCount: number;
   createdAt: number;
+  expiresAt: number;
   muxedAddress: string;
 }
 
@@ -78,6 +80,7 @@ export interface CreateInvoiceInput {
   amountStroops: bigint;
   splits: SplitRule[];
   memoLabel: string;
+  expiresAt: number;
 }
 
 export interface PaymentResult {
@@ -205,6 +208,7 @@ function parseInvoice(splitterId: string, raw: Record<string, unknown>): Invoice
     return {
       recipient: String(row.recipient),
       bps: Number(row.bps),
+      role: typeof row.role === "string" ? row.role : "",
     };
   });
 
@@ -218,6 +222,7 @@ function parseInvoice(splitterId: string, raw: Record<string, unknown>): Invoice
     totalPaid: BigInt(raw.total_paid as string | number | bigint),
     paymentCount: Number(raw.payment_count ?? 0),
     createdAt: Number(raw.created_at ?? 0),
+    expiresAt: Number(raw.expires_at ?? 0),
     muxedAddress: encodeInvoiceAddress(splitterId, id),
   };
 }
@@ -350,7 +355,7 @@ async function submitAndWait(
 }
 
 function encodeSplitsScVal(splits: SplitRule[]): xdr.ScVal {
-  // Soroban ScMap struct keys must be sorted alphabetically.
+  // Soroban ScMap struct keys must be sorted alphabetically: bps, recipient, role.
   return xdr.ScVal.scvVec(
     splits.map((s) =>
       xdr.ScVal.scvMap([
@@ -361,6 +366,12 @@ function encodeSplitsScVal(splits: SplitRule[]): xdr.ScVal {
         new xdr.ScMapEntry({
           key: xdr.ScVal.scvSymbol("recipient"),
           val: new Address(s.recipient.trim()).toScVal(),
+        }),
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvSymbol("role"),
+          val: nativeToScVal((s.role ?? "").trim().slice(0, 32), {
+            type: "string",
+          }),
         }),
       ])
     )
@@ -412,9 +423,11 @@ export async function createInvoice(
         new Address(input.token).toScVal(),
         nativeToScVal(input.amountStroops, { type: "i128" }),
         encodeSplitsScVal(input.splits),
-        nativeToScVal(input.memoLabel.trim() || `Invoice #${input.invoiceId}`, {
-          type: "string",
-        })
+        nativeToScVal(
+          (input.memoLabel.trim() || `Invoice #${input.invoiceId}`).slice(0, 64),
+          { type: "string" }
+        ),
+        nativeToScVal(input.expiresAt, { type: "u64" })
       )
     )
   );
@@ -517,20 +530,21 @@ export async function sendDirectDepositFlowB(
 }
 
 export async function settleDepositFlowB(
-  ownerSigner: WalletSigner,
+  callerSigner: WalletSigner,
   splitterId: string,
   invoiceId: bigint,
   amountStroops: bigint
 ): Promise<{ txHash: string }> {
   const splitter = new Contract(splitterId);
 
-  const res = await submitAndWait(ownerSigner, (account) =>
+  const res = await submitAndWait(callerSigner, (account) =>
     new TransactionBuilder(account, {
       fee: BASE_FEE,
       networkPassphrase: CONFIG.networkPassphrase,
     }).addOperation(
       splitter.call(
         "settle_deposit",
+        new Address(callerSigner.publicKey).toScVal(),
         nativeToScVal(invoiceId, { type: "u64" }),
         nativeToScVal(amountStroops, { type: "i128" })
       )

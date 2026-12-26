@@ -2,12 +2,15 @@
 
 use super::*;
 use soroban_sdk::{
-    testutils::{Address as _, MuxedAddress as _},
+    testutils::{Address as _, Ledger as _, MuxedAddress as _},
     token::{Client as TokenClient, StellarAssetClient},
     Address, Env, MuxedAddress, String, Vec,
 };
 
-fn setup_token(env: &Env, admin: &Address) -> (Address, TokenClient<'static>, StellarAssetClient<'static>) {
+fn setup_token(
+    env: &Env,
+    admin: &Address,
+) -> (Address, TokenClient<'static>, StellarAssetClient<'static>) {
     let sac = env.register_stellar_asset_contract_v2(admin.clone());
     let addr = sac.address();
     let token_client = TokenClient::new(env, &addr);
@@ -19,6 +22,10 @@ fn setup_splitter(env: &Env, owner: &Address) -> (Address, MerchantSplitterClien
     let contract_id = env.register(MerchantSplitter, (owner.clone(),));
     let client = MerchantSplitterClient::new(env, &contract_id);
     (contract_id, client)
+}
+
+fn s(env: &Env, val: &str) -> String {
+    String::from_str(env, val)
 }
 
 #[test]
@@ -43,14 +50,17 @@ fn test_flow_a_atomic_split_with_muxed_address_and_dust() {
             SplitRule {
                 recipient: owner.clone(),
                 bps: 3334,
+                role: s(&env, "Lead Studio"),
             },
             SplitRule {
                 recipient: tax.clone(),
                 bps: 3333,
+                role: s(&env, "Tax Reserve"),
             },
             SplitRule {
                 recipient: collab.clone(),
                 bps: 3333,
+                role: s(&env, "Collaborator"),
             },
         ],
     );
@@ -60,10 +70,12 @@ fn test_flow_a_atomic_split_with_muxed_address_and_dust() {
         &token_addr,
         &1_000,
         &splits,
-        &String::from_str(&env, "Design Sprint #1001"),
+        &s(&env, "Design Sprint #1001"),
+        &0,
     );
     assert_eq!(created.id, 1001);
     assert_eq!(created.status, InvoiceStatus::Open);
+    assert_eq!(created.splits.get(0).unwrap().role, s(&env, "Lead Studio"));
 
     let muxed_dest = MuxedAddress::new(splitter_addr.clone(), 1001);
     splitter.pay_invoice(&payer, &muxed_dest, &token_addr, &1_000);
@@ -104,21 +116,17 @@ fn test_flow_a_open_amount_accepts_multiple_payments() {
             SplitRule {
                 recipient: owner.clone(),
                 bps: 8000,
+                role: s(&env, "Owner"),
             },
             SplitRule {
                 recipient: team.clone(),
                 bps: 2000,
+                role: s(&env, "Team"),
             },
         ],
     );
 
-    splitter.create_invoice(
-        &2001,
-        &token_addr,
-        &0,
-        &splits,
-        &String::from_str(&env, "Tip Jar"),
-    );
+    splitter.create_invoice(&2001, &token_addr, &0, &splits, &s(&env, "Tip Jar"), &0);
 
     let muxed_dest = MuxedAddress::new(splitter_addr.clone(), 2001);
     splitter.pay_invoice(&payer, &muxed_dest, &token_addr, &200);
@@ -135,7 +143,7 @@ fn test_flow_a_open_amount_accepts_multiple_payments() {
 }
 
 #[test]
-fn test_flow_b_direct_muxed_transfer_and_owner_settle() {
+fn test_flow_b_permissionless_settle_by_non_owner() {
     let env = Env::default();
     env.mock_all_auths();
 
@@ -143,6 +151,7 @@ fn test_flow_b_direct_muxed_transfer_and_owner_settle() {
     let owner = Address::generate(&env);
     let tax = Address::generate(&env);
     let payer = Address::generate(&env);
+    let keeper = Address::generate(&env);
 
     let (token_addr, token_client, token_admin_client) = setup_token(&env, &token_admin);
     let (splitter_addr, splitter) = setup_splitter(&env, &owner);
@@ -155,10 +164,12 @@ fn test_flow_b_direct_muxed_transfer_and_owner_settle() {
             SplitRule {
                 recipient: owner.clone(),
                 bps: 7500,
+                role: s(&env, "Studio"),
             },
             SplitRule {
                 recipient: tax.clone(),
                 bps: 2500,
+                role: s(&env, "Tax"),
             },
         ],
     );
@@ -168,7 +179,8 @@ fn test_flow_b_direct_muxed_transfer_and_owner_settle() {
         &token_addr,
         &5_000,
         &splits,
-        &String::from_str(&env, "Direct CLI Deposit #1002"),
+        &s(&env, "Direct CLI Deposit #1002"),
+        &0,
     );
 
     let muxed_dest = MuxedAddress::new(splitter_addr.clone(), 1002);
@@ -178,11 +190,12 @@ fn test_flow_b_direct_muxed_transfer_and_owner_settle() {
     assert_eq!(token_client.balance(&owner), 0);
     assert_eq!(token_client.balance(&tax), 0);
 
-    splitter.settle_deposit(&1002, &5_000);
+    splitter.settle_deposit(&keeper, &1002, &5_000);
 
     assert_eq!(token_client.balance(&splitter_addr), 0);
     assert_eq!(token_client.balance(&owner), 3_750);
     assert_eq!(token_client.balance(&tax), 1_250);
+    assert_eq!(token_client.balance(&keeper), 0);
 
     let inv = splitter.get_invoice(&1002);
     assert_eq!(inv.status, InvoiceStatus::Paid);
@@ -231,13 +244,7 @@ fn test_validation_rejects_bad_splits_and_wrong_dest() {
     token_admin_client.mint(&payer, &1_000);
 
     assert_eq!(
-        splitter.try_create_invoice(
-            &1,
-            &token_addr,
-            &100,
-            &Vec::new(&env),
-            &String::from_str(&env, "bad"),
-        ),
+        splitter.try_create_invoice(&1, &token_addr, &100, &Vec::new(&env), &s(&env, "bad"), &0),
         Err(Ok(SplitweirError::InvalidSplits))
     );
 
@@ -246,16 +253,11 @@ fn test_validation_rejects_bad_splits_and_wrong_dest() {
         [SplitRule {
             recipient: owner.clone(),
             bps: 9_999,
+            role: s(&env, ""),
         }],
     );
     assert_eq!(
-        splitter.try_create_invoice(
-            &2,
-            &token_addr,
-            &100,
-            &bad_sum,
-            &String::from_str(&env, "bad"),
-        ),
+        splitter.try_create_invoice(&2, &token_addr, &100, &bad_sum, &s(&env, "bad"), &0),
         Err(Ok(SplitweirError::InvalidSplits))
     );
 
@@ -265,21 +267,17 @@ fn test_validation_rejects_bad_splits_and_wrong_dest() {
             SplitRule {
                 recipient: owner.clone(),
                 bps: 10_000,
+                role: s(&env, ""),
             },
             SplitRule {
                 recipient: payer.clone(),
                 bps: 0,
+                role: s(&env, ""),
             },
         ],
     );
     assert_eq!(
-        splitter.try_create_invoice(
-            &3,
-            &token_addr,
-            &100,
-            &zero_bps,
-            &String::from_str(&env, "bad"),
-        ),
+        splitter.try_create_invoice(&3, &token_addr, &100, &zero_bps, &s(&env, "bad"), &0),
         Err(Ok(SplitweirError::InvalidSplits))
     );
 
@@ -288,16 +286,11 @@ fn test_validation_rejects_bad_splits_and_wrong_dest() {
         [SplitRule {
             recipient: splitter_addr.clone(),
             bps: 10_000,
+            role: s(&env, ""),
         }],
     );
     assert_eq!(
-        splitter.try_create_invoice(
-            &4,
-            &token_addr,
-            &100,
-            &self_split,
-            &String::from_str(&env, "bad"),
-        ),
+        splitter.try_create_invoice(&4, &token_addr, &100, &self_split, &s(&env, "bad"), &0),
         Err(Ok(SplitweirError::InvalidSplits))
     );
 
@@ -306,24 +299,13 @@ fn test_validation_rejects_bad_splits_and_wrong_dest() {
         [SplitRule {
             recipient: owner.clone(),
             bps: 10_000,
+            role: s(&env, "Main"),
         }],
     );
-    splitter.create_invoice(
-        &10,
-        &token_addr,
-        &500,
-        &good_split,
-        &String::from_str(&env, "good"),
-    );
+    splitter.create_invoice(&10, &token_addr, &500, &good_split, &s(&env, "good"), &0);
 
     assert_eq!(
-        splitter.try_create_invoice(
-            &10,
-            &token_addr,
-            &500,
-            &good_split,
-            &String::from_str(&env, "dup"),
-        ),
+        splitter.try_create_invoice(&10, &token_addr, &500, &good_split, &s(&env, "dup"), &0),
         Err(Ok(SplitweirError::InvoiceExists))
     );
 
@@ -351,7 +333,7 @@ fn test_validation_rejects_bad_splits_and_wrong_dest() {
     );
 
     assert_eq!(
-        splitter.try_settle_deposit(&10, &500),
+        splitter.try_settle_deposit(&owner, &10, &500),
         Err(Ok(SplitweirError::InsufficientBalance))
     );
 
@@ -361,6 +343,91 @@ fn test_validation_rejects_bad_splits_and_wrong_dest() {
         Err(Ok(SplitweirError::InvoiceNotOpen))
     );
     assert_eq!(splitter.list_invoice_ids().len(), 1);
+}
+
+#[test]
+fn test_expired_invoice_rejected_on_create_pay_and_settle() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| {
+        l.timestamp = 1_000;
+    });
+
+    let token_admin = Address::generate(&env);
+    let owner = Address::generate(&env);
+    let payer = Address::generate(&env);
+    let (token_addr, token_client, token_admin_client) = setup_token(&env, &token_admin);
+    let (splitter_addr, splitter) = setup_splitter(&env, &owner);
+
+    token_admin_client.mint(&payer, &1_000);
+    let splits = Vec::from_array(
+        &env,
+        [SplitRule {
+            recipient: owner.clone(),
+            bps: 10_000,
+            role: s(&env, "Owner"),
+        }],
+    );
+
+    assert_eq!(
+        splitter.try_create_invoice(&1, &token_addr, &100, &splits, &s(&env, "past"), &1_000),
+        Err(Ok(SplitweirError::InvoiceExpired))
+    );
+
+    splitter.create_invoice(&2, &token_addr, &500, &splits, &s(&env, "soon"), &2_000);
+    let dest = MuxedAddress::new(splitter_addr.clone(), 2);
+    token_client.transfer(&payer, &dest, &500);
+
+    env.ledger().with_mut(|l| {
+        l.timestamp = 2_001;
+    });
+
+    assert_eq!(
+        splitter.try_pay_invoice(&payer, &dest, &token_addr, &500),
+        Err(Ok(SplitweirError::InvoiceExpired))
+    );
+    assert_eq!(
+        splitter.try_settle_deposit(&payer, &2, &500),
+        Err(Ok(SplitweirError::InvoiceExpired))
+    );
+}
+
+#[test]
+fn test_overlong_role_and_label_rejected() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let token_admin = Address::generate(&env);
+    let owner = Address::generate(&env);
+    let (token_addr, _, _) = setup_token(&env, &token_admin);
+    let (_, splitter) = setup_splitter(&env, &owner);
+
+    let bad_role = Vec::from_array(
+        &env,
+        [SplitRule {
+            recipient: owner.clone(),
+            bps: 10_000,
+            role: s(&env, "123456789012345678901234567890123"),
+        }],
+    );
+    assert_eq!(
+        splitter.try_create_invoice(&1, &token_addr, &100, &bad_role, &s(&env, "ok"), &0),
+        Err(Ok(SplitweirError::InvalidMetadata))
+    );
+
+    let good_role = Vec::from_array(
+        &env,
+        [SplitRule {
+            recipient: owner.clone(),
+            bps: 10_000,
+            role: s(&env, "ok"),
+        }],
+    );
+    let long_memo = "a".repeat(65);
+    assert_eq!(
+        splitter.try_create_invoice(&2, &token_addr, &100, &good_role, &s(&env, &long_memo), &0),
+        Err(Ok(SplitweirError::InvalidMetadata))
+    );
 }
 
 #[test]
@@ -377,14 +444,15 @@ fn test_unauthorized_owner_actions_fail() {
         [SplitRule {
             recipient: owner.clone(),
             bps: 10_000,
+            role: s(&env, ""),
         }],
     );
 
     assert!(splitter
-        .try_create_invoice(&1, &token_addr, &100, &splits, &String::from_str(&env, "x"))
+        .try_create_invoice(&1, &token_addr, &100, &splits, &s(&env, "x"), &0)
         .is_err());
     assert!(splitter.try_cancel_invoice(&1).is_err());
-    assert!(splitter.try_settle_deposit(&1, &100).is_err());
+    assert!(splitter.try_settle_deposit(&owner, &1, &100).is_err());
     assert!(splitter.try_sweep_unassigned(&token_addr, &recovery, &100).is_err());
 }
 
@@ -405,9 +473,10 @@ fn test_unauthorized_payer_fails() {
             [SplitRule {
                 recipient: owner.clone(),
                 bps: 10_000,
+                role: s(&env, ""),
             }],
         );
-        splitter.create_invoice(&77, &token_addr, &500, &splits, &String::from_str(&env, "auth"));
+        splitter.create_invoice(&77, &token_addr, &500, &splits, &s(&env, "auth"), &0);
     }
 
     env.mock_auths(&[]);
@@ -435,9 +504,10 @@ fn test_max_splits_boundary_10_ok_11_fails() {
         ten.push_back(SplitRule {
             recipient: Address::generate(&env),
             bps: 1_000,
+            role: s(&env, "Member"),
         });
     }
-    splitter.create_invoice(&10, &token_addr, &10_000, &ten, &String::from_str(&env, "ten"));
+    splitter.create_invoice(&10, &token_addr, &10_000, &ten, &s(&env, "ten"), &0);
 
     let muxed_dest = MuxedAddress::new(splitter_addr.clone(), 10);
     splitter.pay_invoice(&payer, &muxed_dest, &token_addr, &10_000);
@@ -451,25 +521,22 @@ fn test_max_splits_boundary_10_ok_11_fails() {
         eleven.push_back(SplitRule {
             recipient: Address::generate(&env),
             bps: 1_000,
+            role: s(&env, ""),
         });
     }
     eleven.push_back(SplitRule {
         recipient: Address::generate(&env),
         bps: 500,
+        role: s(&env, ""),
     });
     eleven.push_back(SplitRule {
         recipient: Address::generate(&env),
         bps: 500,
+        role: s(&env, ""),
     });
 
     assert_eq!(
-        splitter.try_create_invoice(
-            &11,
-            &token_addr,
-            &10_000,
-            &eleven,
-            &String::from_str(&env, "eleven"),
-        ),
+        splitter.try_create_invoice(&11, &token_addr, &10_000, &eleven, &s(&env, "eleven"), &0),
         Err(Ok(SplitweirError::InvalidSplits))
     );
 }
@@ -495,19 +562,22 @@ fn test_one_stroop_dust_conservation() {
             SplitRule {
                 recipient: primary.clone(),
                 bps: 3334,
+                role: s(&env, "P"),
             },
             SplitRule {
                 recipient: second.clone(),
                 bps: 3333,
+                role: s(&env, "S"),
             },
             SplitRule {
                 recipient: third.clone(),
                 bps: 3333,
+                role: s(&env, "T"),
             },
         ],
     );
 
-    splitter.create_invoice(&1, &token_addr, &1, &splits, &String::from_str(&env, "dust"));
+    splitter.create_invoice(&1, &token_addr, &1, &splits, &s(&env, "dust"), &0);
     let muxed_dest = MuxedAddress::new(splitter_addr.clone(), 1);
     splitter.pay_invoice(&payer, &muxed_dest, &token_addr, &1);
 
@@ -537,15 +607,17 @@ fn test_arithmetic_overflow_returns_error() {
             SplitRule {
                 recipient: owner.clone(),
                 bps: 5_000,
+                role: s(&env, ""),
             },
             SplitRule {
                 recipient: other,
                 bps: 5_000,
+                role: s(&env, ""),
             },
         ],
     );
 
-    splitter.create_invoice(&1, &token_addr, &0, &splits, &String::from_str(&env, "ovf"));
+    splitter.create_invoice(&1, &token_addr, &0, &splits, &s(&env, "ovf"), &0);
     let muxed_dest = MuxedAddress::new(splitter_addr, 1);
     assert_eq!(
         splitter.try_pay_invoice(&payer, &muxed_dest, &token_addr, &i128::MAX),
@@ -570,15 +642,16 @@ fn test_negative_and_zero_amounts_rejected() {
         [SplitRule {
             recipient: owner.clone(),
             bps: 10_000,
+            role: s(&env, ""),
         }],
     );
 
     assert_eq!(
-        splitter.try_create_invoice(&1, &token_addr, &-10, &splits, &String::from_str(&env, "neg")),
+        splitter.try_create_invoice(&1, &token_addr, &-10, &splits, &s(&env, "neg"), &0),
         Err(Ok(SplitweirError::InvalidAmount))
     );
 
-    splitter.create_invoice(&2, &token_addr, &0, &splits, &String::from_str(&env, "open"));
+    splitter.create_invoice(&2, &token_addr, &0, &splits, &s(&env, "open"), &0);
     let muxed_dest = MuxedAddress::new(splitter_addr.clone(), 2);
     assert_eq!(
         splitter.try_pay_invoice(&payer, &muxed_dest, &token_addr, &0),
@@ -634,7 +707,7 @@ fn test_missing_invoice_and_paid_cancel_rejected() {
         Err(Ok(SplitweirError::InvoiceNotFound))
     );
     assert_eq!(
-        splitter.try_settle_deposit(&999, &100),
+        splitter.try_settle_deposit(&owner, &999, &100),
         Err(Ok(SplitweirError::InvoiceNotFound))
     );
 
@@ -643,18 +716,19 @@ fn test_missing_invoice_and_paid_cancel_rejected() {
         [SplitRule {
             recipient: owner.clone(),
             bps: 10_000,
+            role: s(&env, ""),
         }],
     );
-    splitter.create_invoice(&50, &token_addr, &500, &splits, &String::from_str(&env, "flowb"));
+    splitter.create_invoice(&50, &token_addr, &500, &splits, &s(&env, "flowb"), &0);
     let dest_50 = MuxedAddress::new(splitter_addr.clone(), 50);
     token_client.transfer(&payer, &dest_50, &500);
 
     assert_eq!(
-        splitter.try_settle_deposit(&50, &499),
+        splitter.try_settle_deposit(&owner, &50, &499),
         Err(Ok(SplitweirError::AmountMismatch))
     );
 
-    splitter.settle_deposit(&50, &500);
+    splitter.settle_deposit(&payer, &50, &500);
     assert_eq!(
         splitter.try_cancel_invoice(&50),
         Err(Ok(SplitweirError::InvoiceNotOpen))
@@ -681,15 +755,17 @@ fn test_composable_contract_as_recipient() {
             SplitRule {
                 recipient: owner.clone(),
                 bps: 7_000,
+                role: s(&env, "Studio"),
             },
             SplitRule {
                 recipient: child_addr.clone(),
                 bps: 3_000,
+                role: s(&env, "Sub-Team Weir"),
             },
         ],
     );
 
-    parent.create_invoice(&42, &token_addr, &1_000, &splits, &String::from_str(&env, "nested"));
+    parent.create_invoice(&42, &token_addr, &1_000, &splits, &s(&env, "nested"), &0);
     let muxed_dest = MuxedAddress::new(parent_addr.clone(), 42);
     parent.pay_invoice(&payer, &muxed_dest, &token_addr, &1_000);
 

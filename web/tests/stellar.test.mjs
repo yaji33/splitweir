@@ -16,16 +16,20 @@ import {
 } from "@stellar/stellar-sdk";
 
 const DEMO_SPLITTER =
-  "CBTIV6XCKF2LA3K7SWJMHOI4WYH3SUUQE4FOKMJSIBGHVFTDVVNZE6LQ";
+  "CA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQPFE";
+const SUB_SPLITTER =
+  "CDZSYPXVSSNNRMXEKCPLM3KIO3W7DJY6SFOO2TPF27YK3G54E4MYZLEX";
 const NATIVE_XLM_SAC =
   "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const RPC_URL = "https://soroban-testnet.stellar.org";
 const PASSPHRASE = "Test SDF Network ; September 2015";
 
 const EXPECTED_W_1001 =
-  "WBTIV6XCKF2LA3K7SWJMHOI4WYH3SUUQE4FOKMJSIBGHVFTDVVNZEAAAAAAAAAAD5FNLG";
+  "WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5GMS4";
 const EXPECTED_W_1002 =
-  "WBTIV6XCKF2LA3K7SWJMHOI4WYH3SUUQE4FOKMJSIBGHVFTDVVNZEAAAAAAAAAAD5I4YG";
+  "WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5L5B4";
+const EXPECTED_W_1003 =
+  "WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5PNQ4";
 
 async function simRead(server, method, args = []) {
   const dummy = new Account(Keypair.random().publicKey(), "0");
@@ -42,18 +46,21 @@ async function simRead(server, method, args = []) {
   return sim.result?.retval ? scValToNative(sim.result.retval) : undefined;
 }
 
-test("encodes and decodes CAP-84 W... muxed contract addresses", () => {
+test("encodes and decodes v2 CAP-84 W... muxed contract addresses", () => {
   const w1001 = encodeMuxedContractAddress(DEMO_SPLITTER, "1001");
   const w1002 = encodeMuxedContractAddress(DEMO_SPLITTER, "1002");
+  const w1003 = encodeMuxedContractAddress(DEMO_SPLITTER, "1003");
 
   assert.equal(w1001.length, 69);
   assert.equal(w1001, EXPECTED_W_1001);
   assert.equal(w1002, EXPECTED_W_1002);
+  assert.equal(w1003, EXPECTED_W_1003);
   assert.equal(extractBaseAddress(w1001), DEMO_SPLITTER);
   assert.equal(extractBaseAddress(w1002), DEMO_SPLITTER);
+  assert.equal(extractBaseAddress(w1003), DEMO_SPLITTER);
 });
 
-test("reads durable Testnet invoice state on demo splitter", async () => {
+test("reads durable v2 Testnet invoice state, on-chain roles, and nested C... recipient", async () => {
   const server = new rpc.Server(RPC_URL);
   const owner = await simRead(server, "owner");
   assert.ok(String(owner).startsWith("G"));
@@ -76,6 +83,9 @@ test("reads durable Testnet invoice state on demo splitter", async () => {
   assert.equal(statusOf(inv1001), "Paid");
   assert.equal(statusOf(inv1002), "Paid");
   assert.equal(statusOf(inv1003), "Open");
+  assert.equal(String(inv1003.splits[0].role), "Lead Studio");
+  assert.equal(String(inv1003.splits[2].role), "Sub-Team Weir");
+  assert.equal(String(inv1003.splits[2].recipient), SUB_SPLITTER);
 });
 
 test("queries Testnet RPC CAP-84 getEvents within 9,500-ledger window", async () => {

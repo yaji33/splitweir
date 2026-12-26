@@ -6,6 +6,8 @@ import {
   CaretDown,
   Check,
   CheckCircle,
+  Clock,
+  Code,
   CopySimple,
   Eye,
   Lightning,
@@ -17,6 +19,7 @@ import {
 import {
   EXPLORER_CONTRACT_URL,
   EXPLORER_TX_URL,
+  formatExpiry,
   formatTokenAmount,
   getTokenInfo,
   parseTokenAmount,
@@ -31,6 +34,7 @@ import {
   fetchRecipientBalances,
   payInvoiceFlowA,
   sendDirectDepositFlowB,
+  settleDepositFlowB,
 } from "../lib/stellar";
 import { AddressChip, Button, StatusDot, Tooltip } from "./ui/Primitives";
 import { ReceiptModal } from "./ReceiptModal";
@@ -45,7 +49,6 @@ interface LiveSplitViewProps {
   isWrongNetwork: boolean;
   deposits: MuxedDepositEvent[];
   isClientMode: boolean;
-  recipientRoles?: string[];
   loadingState: boolean;
   onSelectInvoice: (id: bigint) => void;
   onGoToInvoices: () => void;
@@ -80,7 +83,6 @@ export function LiveSplitView({
   isWrongNetwork,
   deposits,
   isClientMode,
-  recipientRoles,
   loadingState,
   onSelectInvoice,
   onGoToInvoices,
@@ -90,7 +92,7 @@ export function LiveSplitView({
   onEnsurePayerFunded,
 }: LiveSplitViewProps) {
   const [openAmountInput, setOpenAmountInput] = useState("10");
-  const [busyFlow, setBusyFlow] = useState<"A" | "B" | null>(null);
+  const [busyFlow, setBusyFlow] = useState<"A" | "B" | "SETTLE" | null>(null);
   const [busyStep, setBusyStep] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<ReceiptState | null>(null);
@@ -220,20 +222,56 @@ export function LiveSplitView({
     }
   };
 
+  const expiryInfo = activeInvoice ? formatExpiry(activeInvoice.expiresAt) : null;
+  const isExpired = expiryInfo?.expired ?? false;
+
+  const handleSettleNow = async () => {
+    if (!activeInvoice || !receipt) return;
+    setErrorMsg(null);
+    if (signerMode === "freighter" && isWrongNetwork) {
+      setErrorMsg("Switch Freighter to Stellar Testnet before signing.");
+      return;
+    }
+    setBusyFlow("SETTLE");
+    setBusyStep(signerMode === "demo" ? "Settling permissionlessly…" : "Confirm settle in Freighter…");
+    try {
+      if (signerMode === "demo") await onEnsurePayerFunded();
+      const { txHash } = await settleDepositFlowB(
+        payerSigner,
+        splitterId,
+        receipt.invoiceId,
+        receipt.amountStroops
+      );
+      setReceipt({
+        ...receipt,
+        txHash,
+        flow: "A",
+      });
+      const shares = splitShareStroops(receipt.amountStroops, activeInvoice.splits);
+      setDeltaStroops(shares);
+      if (deltaTimerRef.current !== null) window.clearTimeout(deltaTimerRef.current);
+      deltaTimerRef.current = window.setTimeout(() => setDeltaStroops(null), 8_000);
+      await Promise.all([onPaymentComplete(), loadRecipientBalances()]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyFlow(null);
+      setBusyStep("");
+    }
+  };
+
   const shareUrl = (() => {
     if (!activeInvoice) return window.location.origin;
     const url = new URL(window.location.origin);
     url.searchParams.set("splitter", splitterId);
     url.searchParams.set("invoice", String(activeInvoice.id));
     url.searchParams.set("mode", "pay");
-    if (recipientRoles && recipientRoles.some((r) => r.trim().length > 0)) {
-      url.searchParams.set(
-        "roles",
-        recipientRoles.map((r) => r.trim()).join(",")
-      );
-    }
     return url.toString();
   })();
+
+  const embedSnippet = activeInvoice
+    ? `<a href="${shareUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 18px;border-radius:10px;background:#14b8a6;color:#042f2e;font:600 14px system-ui,sans-serif;text-decoration:none;">Pay ${activeInvoice.amount > 0n ? `${formatTokenAmount(activeInvoice.amount)} ${tokenInfo.symbol}` : tokenInfo.symbol} with Splitweir</a>`
+    : "";
 
   const cliCommand = activeInvoice
     ? `stellar contract invoke --id ${activeInvoice.token} --source-account <KEY> --network testnet -- transfer --from <G_ADDR> --to ${activeInvoice.muxedAddress} --amount ${activeAmountStroops > 0n ? String(activeAmountStroops) : "50000000"}`
@@ -307,6 +345,22 @@ export function LiveSplitView({
                 <Button size="sm" variant="ghost" onClick={onToggleClientMode}>
                   <Eye className="h-3.5 w-3.5" weight="duotone" />
                   Client view
+                </Button>
+              </Tooltip>
+            )}
+            {activeInvoice && (
+              <Tooltip align="right" content="Copy an HTML pay button snippet for your site or README.">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => copy("embed", embedSnippet)}
+                >
+                  {copiedKey === "embed" ? (
+                    <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />
+                  ) : (
+                    <Code className="h-3.5 w-3.5" weight="bold" />
+                  )}
+                  {copiedKey === "embed" ? "Copied" : "Embed"}
                 </Button>
               </Tooltip>
             )}
@@ -429,7 +483,19 @@ export function LiveSplitView({
                 {!isClientMode && <StatusDot status={activeInvoice.status} />}
               </div>
             )}
-            <div className="flex items-center gap-3 text-xs text-zinc-500">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-500">
+              {expiryInfo && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                    expiryInfo.expired
+                      ? "bg-rose-500/15 text-rose-300"
+                      : "bg-white/[0.04] text-zinc-300"
+                  }`}
+                >
+                  <Clock className="h-3 w-3" weight="duotone" />
+                  {expiryInfo.text}
+                </span>
+              )}
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 py-0.5 text-[11px] text-zinc-400">
                 <Wallet className="h-3 w-3 text-teal-400" weight="duotone" />
                 {signerMode === "freighter"
@@ -455,7 +521,6 @@ export function LiveSplitView({
             amountInput={openAmountInput}
             onAmountChange={setOpenAmountInput}
             splits={activeInvoice.splits}
-            recipientRoles={recipientRoles}
             recipientBalances={recipientBalances}
             deltaStroops={deltaStroops}
             pulsing={busyFlow !== null}
@@ -471,7 +536,7 @@ export function LiveSplitView({
             </div>
           )}
 
-          {activeInvoice.status === "Open" ? (
+          {activeInvoice.status === "Open" && !isExpired ? (
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <Tooltip
                 align="left"
@@ -531,7 +596,11 @@ export function LiveSplitView({
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface px-4 py-3 text-xs text-zinc-400 ring-1 ring-white/[0.06]">
-              <span>Fixed invoice already {activeInvoice.status.toLowerCase()}.</span>
+              <span>
+                {isExpired
+                  ? "This invoice has expired and no longer accepts payments."
+                  : `Fixed invoice already ${activeInvoice.status.toLowerCase()}.`}
+              </span>
               {!isClientMode && invoices.some((i) => i.status === "Open") && (
                 <button
                   type="button"
@@ -607,11 +676,21 @@ export function LiveSplitView({
                     head={6}
                     tail={5}
                   />
-                  {receipt.flow === "B" && !isClientMode && (
-                    <Button size="sm" variant="primary" onClick={onGoToInvoices}>
-                      Reconcile
-                      <ArrowRight className="h-3.5 w-3.5" weight="bold" />
-                    </Button>
+                  {receipt.flow === "B" && (
+                    <Tooltip
+                      align="right"
+                      content="Permissionless: any wallet can settle this locked Flow B deposit now."
+                    >
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        loading={busyFlow === "SETTLE"}
+                        disabled={busyFlow !== null}
+                        onClick={() => void handleSettleNow()}
+                      >
+                        {busyFlow === "SETTLE" ? busyStep : "Settle now"}
+                      </Button>
+                    </Tooltip>
                   )}
                 </div>
               </motion.div>
@@ -708,11 +787,6 @@ export function LiveSplitView({
               amountStroops={receiptModalData.amountStroops}
               flow={receiptModalData.flow}
               payer={receiptModalData.payer}
-              recipientRoles={
-                activeInvoice && receiptModalData.invoice.id === activeInvoice.id
-                  ? recipientRoles
-                  : undefined
-              }
             />
           )}
         </div>

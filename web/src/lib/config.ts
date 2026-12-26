@@ -9,10 +9,10 @@ export const CONFIG = {
     env.VITE_STELLAR_NETWORK_PASSPHRASE || "Test SDF Network ; September 2015",
   factoryContractId:
     env.VITE_FACTORY_CONTRACT_ID ||
-    "CC4Y5BXAAZDYEJMECK3YBN5GRSTM3CFFXTU6S7OW2OG7C3UQ55UGDX6B",
+    "CAUI4OBQTETH2VTSIG3SMIC6QWZD37MITRU3DPKGOVLUFIASN7DWLKIN",
   demoSplitterContractId:
     env.VITE_DEMO_SPLITTER_CONTRACT_ID ||
-    "CBTIV6XCKF2LA3K7SWJMHOI4WYH3SUUQE4FOKMJSIBGHVFTDVVNZE6LQ",
+    "CA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQPFE",
   nativeXlmSacId:
     env.VITE_NATIVE_XLM_SAC_ID ||
     "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
@@ -44,16 +44,22 @@ export const KNOWN_TOKENS: TokenInfo[] = [
   },
 ];
 
-export const DEMO_RECIPIENT_ROLES = [
-  "Lead Studio",
-  "Tax Reserve",
-  "Collaborator",
-];
-
 export function getTokenInfo(contractId: string): TokenInfo {
   const match = KNOWN_TOKENS.find((t) => t.contractId === contractId);
   if (match) return match;
   return { symbol: "TOKEN", contractId, decimals: 7 };
+}
+
+export function formatExpiry(
+  expiresAt: number,
+  nowSec = Math.floor(Date.now() / 1000)
+): { text: string; expired: boolean } | null {
+  if (!expiresAt || expiresAt <= 0) return null;
+  const diff = expiresAt - nowSec;
+  if (diff <= 0) return { text: "Expired", expired: true };
+  if (diff < 3600) return { text: `Due in ${Math.max(1, Math.ceil(diff / 60))}m`, expired: false };
+  if (diff < 86_400) return { text: `Due in ${Math.ceil(diff / 3600)}h`, expired: false };
+  return { text: `Due in ${Math.ceil(diff / 86_400)}d`, expired: false };
 }
 
 export const EXPLORER_TX_URL = (hash: string) =>

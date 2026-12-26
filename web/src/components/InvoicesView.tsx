@@ -18,6 +18,7 @@ import {
   EXPLORER_CONTRACT_URL,
   EXPLORER_TX_URL,
   bpsToPercent,
+  formatExpiry,
   formatTokenAmount,
   getTokenInfo,
   parseTokenAmount,
@@ -48,7 +49,6 @@ interface InvoicesViewProps {
   eventsError: string | null;
   loadingState: boolean;
   loadingEvents: boolean;
-  getRecipientRoles: (splitterId: string, invoiceId: bigint) => string[] | undefined;
   onOpenInvoice: (invoiceId: bigint) => void;
   onSelectSplitter: (id: string) => void;
   onCreateNew: () => void;
@@ -68,7 +68,6 @@ export function InvoicesView({
   eventsError,
   loadingState,
   loadingEvents,
-  getRecipientRoles,
   onOpenInvoice,
   onSelectSplitter,
   onCreateNew,
@@ -339,9 +338,10 @@ export function InvoicesView({
                 splitterState.tokenBalances[inv.token] ??
                 (inv.token === CONFIG.nativeXlmSacId ? splitterState.balanceStroops : 0n);
               const invSymbol = getTokenInfo(inv.token).symbol;
+              const expiry = formatExpiry(inv.expiresAt);
               const canSettle =
-                isOwner &&
                 inv.status === "Open" &&
+                !(expiry?.expired ?? false) &&
                 tokenBal >= (inv.amount > 0n ? inv.amount : 1n);
               const showQr = qrId === String(inv.id);
               const latestDeposit = deposits.find((ev) => ev.muxedId === String(inv.id));
@@ -358,6 +358,17 @@ export function InvoicesView({
                           {inv.memoLabel}
                         </span>
                         <StatusDot status={inv.status} />
+                        {expiry && (
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                              expiry.expired
+                                ? "bg-rose-500/15 text-rose-300"
+                                : "bg-white/[0.05] text-zinc-400"
+                            }`}
+                          >
+                            {expiry.text}
+                          </span>
+                        )}
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <AddressChip value={inv.muxedAddress} head={8} tail={6} />
@@ -400,7 +411,7 @@ export function InvoicesView({
                       {canSettle && (
                         <Tooltip
                           align="right"
-                          content="Split the held Flow B deposit out to this invoice's recipients."
+                          content="Permissionless: anyone can settle a funded Flow B deposit to its locked on-chain recipients."
                         >
                           <Button
                             size="sm"
@@ -577,7 +588,6 @@ export function InvoicesView({
           ledger={receiptTarget.deposit.ledger}
           amountStroops={receiptTarget.deposit.amountStroops}
           payer={receiptTarget.deposit.from}
-          recipientRoles={getRecipientRoles(activeSplitterId, receiptTarget.invoice.id)}
         />
       )}
     </div>
