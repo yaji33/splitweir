@@ -201,7 +201,7 @@ export function Tooltip({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.12 }}
             className={cn(
-              "pointer-events-none absolute z-50 w-56 rounded-xl bg-elevated/95 px-3 py-2 text-left text-[11px] font-normal leading-snug text-zinc-200 shadow-[0_18px_40px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-md",
+              "pointer-events-none absolute z-50 w-56 rounded-xl bg-[#1a202e] px-3 py-2 text-left text-[11px] font-normal leading-snug text-zinc-100 shadow-[0_18px_40px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.1)]",
               sideClass,
               alignClass
             )}

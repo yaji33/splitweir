@@ -10,8 +10,8 @@
     "test": "node --test tests/unit.test.ts tests/stellar.test.mjs"
   },
   "dependencies": {
+    "@creit.tech/stellar-wallets-kit": "^2.8.0",
     "@phosphor-icons/react": "^2.1.10",
-    "@stellar/freighter-api": "^6.0.2",
     "@stellar/stellar-sdk": "17.4.0",
     "buffer": "^6.0.3",
     "clsx": "^2.1.1",

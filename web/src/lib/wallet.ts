@@ -1,21 +1,47 @@
-import {
-  getAddress,
-  getNetworkDetails,
-  isAllowed,
-  isConnected,
-  requestAccess,
-  signTransaction,
-} from "@stellar/freighter-api";
+import { StellarWalletsKit } from "@creit.tech/stellar-wallets-kit/sdk";
+import { Networks } from "@creit.tech/stellar-wallets-kit/types";
+import { VarialModule } from "@creit.tech/stellar-wallets-kit/modules/varial";
+import { ALBEDO_ID, AlbedoModule } from "@creit.tech/stellar-wallets-kit/modules/albedo";
+import { xBullModule } from "@creit.tech/stellar-wallets-kit/modules/xbull";
+import { RabetModule } from "@creit.tech/stellar-wallets-kit/modules/rabet";
+import { LobstrModule } from "@creit.tech/stellar-wallets-kit/modules/lobstr";
 import type { WalletSigner } from "./stellar";
 
-export interface FreighterStatus {
-  installed: boolean;
-  address: string | null;
-  network: string | null;
-  networkPassphrase: string | null;
+export interface WalletOption {
+  id: string;
+  name: string;
+  icon: string;
+  url: string;
+  isAvailable: boolean;
+  isWeb: boolean;
 }
 
-function formatError(err: unknown): string {
+export interface ConnectedWallet {
+  address: string;
+  walletId: string;
+  walletName: string;
+  network: string | null;
+}
+
+const STORAGE_WALLET_ID = "splitweir_wallet_id";
+let initialized = false;
+
+function ensureKit(): void {
+  if (initialized) return;
+  StellarWalletsKit.init({
+    network: Networks.TESTNET,
+    modules: [
+      new AlbedoModule(),
+      new VarialModule(),
+      new xBullModule(),
+      new RabetModule(),
+      new LobstrModule(),
+    ],
+  });
+  initialized = true;
+}
+
+function formatWalletError(err: unknown): string {
   if (!err) return "Wallet request rejected.";
   if (typeof err === "string") return err;
   if (typeof err === "object" && "message" in err && typeof err.message === "string") {
@@ -24,60 +50,76 @@ function formatError(err: unknown): string {
   return String(err);
 }
 
-export async function checkFreighter(): Promise<FreighterStatus> {
+export async function listWalletOptions(): Promise<WalletOption[]> {
+  ensureKit();
+  const list = await StellarWalletsKit.refreshSupportedWallets();
+  return list.map((w) => ({
+    id: w.id,
+    name: w.name,
+    icon: w.icon,
+    url: w.url,
+    isAvailable: w.isAvailable || w.id === ALBEDO_ID,
+    isWeb: w.id === ALBEDO_ID,
+  }));
+}
+
+export async function connectWalletById(
+  walletId: string,
+  walletName: string
+): Promise<ConnectedWallet> {
+  ensureKit();
   try {
-    const conn = await isConnected();
-    if (!conn.isConnected) {
-      return { installed: false, address: null, network: null, networkPassphrase: null };
+    StellarWalletsKit.setWallet(walletId);
+    const { address } = await StellarWalletsKit.fetchAddress();
+    if (!address) {
+      throw new Error(`No address returned by ${walletName}.`);
     }
-    const allowed = await isAllowed();
-    if (!allowed.isAllowed) {
-      return { installed: true, address: null, network: null, networkPassphrase: null };
+    let network: string | null = null;
+    try {
+      const net = await StellarWalletsKit.getNetwork();
+      network = net.network || null;
+    } catch {
+      network = walletId === ALBEDO_ID ? "TESTNET" : null;
     }
-    const [addrRes, netRes] = await Promise.all([getAddress(), getNetworkDetails()]);
-    const address = addrRes.error || !addrRes.address ? null : addrRes.address;
-    const network = netRes.error || !netRes.network ? null : netRes.network;
-    const networkPassphrase =
-      netRes.error || !netRes.networkPassphrase ? null : netRes.networkPassphrase;
-    return { installed: true, address, network, networkPassphrase };
+    try {
+      sessionStorage.setItem(STORAGE_WALLET_ID, walletId);
+    } catch {
+    }
+    return { address, walletId, walletName, network };
+  } catch (err) {
+    throw new Error(formatWalletError(err));
+  }
+}
+
+export async function disconnectWallet(): Promise<void> {
+  if (!initialized) return;
+  try {
+    await StellarWalletsKit.disconnect();
   } catch {
-    return { installed: false, address: null, network: null, networkPassphrase: null };
+  }
+  try {
+    sessionStorage.removeItem(STORAGE_WALLET_ID);
+  } catch {
   }
 }
 
-export async function connectFreighter(): Promise<{
-  address: string;
-  network: string;
-  networkPassphrase: string;
-}> {
-  const conn = await isConnected();
-  if (!conn.isConnected) {
-    throw new Error("Freighter extension not detected. Install Freighter or use Demo Mode.");
-  }
-  const access = await requestAccess();
-  if (access.error || !access.address) {
-    throw new Error(formatError(access.error ?? "Access denied in Freighter."));
-  }
-  const net = await getNetworkDetails();
-  if (net.error) {
-    throw new Error(formatError(net.error));
-  }
-  return {
-    address: access.address,
-    network: net.network || "UNKNOWN",
-    networkPassphrase: net.networkPassphrase || "",
-  };
-}
-
-export function createFreighterSigner(address: string): WalletSigner {
+export function createWalletSigner(address: string): WalletSigner {
+  ensureKit();
   return {
     publicKey: address,
     signXdr: async (xdr: string, networkPassphrase: string) => {
-      const res = await signTransaction(xdr, { networkPassphrase, address });
-      if (res.error || !res.signedTxXdr) {
-        throw new Error(formatError(res.error ?? "Transaction signing cancelled."));
+      try {
+        const res = await StellarWalletsKit.signTransaction(xdr, {
+          networkPassphrase,
+          address,
+        });
+        if (!res.signedTxXdr) {
+          throw new Error("Transaction signing cancelled.");
+        }
+        return res.signedTxXdr;
+      } catch (err) {
+        throw new Error(formatWalletError(err));
       }
-      return res.signedTxXdr;
     },
   };
 }

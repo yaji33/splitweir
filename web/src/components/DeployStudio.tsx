@@ -77,7 +77,8 @@ interface DeployStudioProps {
   activeSplitterId: string;
   merchantSigner: WalletSigner;
   defaultSecondaryAddress: string;
-  signerMode: "freighter" | "demo";
+  signerMode: "wallet" | "demo";
+  walletName: string;
   isWrongNetwork: boolean;
   onSelectSplitter: (id: string) => void;
   onInvoiceCreated: (invoiceId: bigint) => Promise<void>;
@@ -99,6 +100,7 @@ export function DeployStudio({
   merchantSigner,
   defaultSecondaryAddress,
   signerMode,
+  walletName,
   isWrongNetwork,
   onSelectSplitter,
   onInvoiceCreated,
@@ -205,8 +207,8 @@ export function DeployStudio({
   const handleDeploy = async () => {
     setErrorMsg(null);
     setLastTx(null);
-    if (signerMode === "freighter" && isWrongNetwork) {
-      setErrorMsg("Switch Freighter to Stellar Testnet before signing.");
+    if (signerMode === "wallet" && isWrongNetwork) {
+      setErrorMsg(`Switch ${walletName} to Stellar Testnet before signing.`);
       return;
     }
     setBusy("deploy");
@@ -216,7 +218,7 @@ export function DeployStudio({
         await onEnsureMerchantFunded();
         setBusyText("Deploying contract…");
       } else {
-        setBusyText("Confirm in Freighter…");
+        setBusyText(`Confirm in ${walletName}…`);
       }
       const { contractId, txHash } = await deployMerchantSplitter(merchantSigner);
       setSplits([
@@ -238,8 +240,8 @@ export function DeployStudio({
     setErrorMsg(null);
     setLastTx(null);
 
-    if (signerMode === "freighter" && isWrongNetwork) {
-      setErrorMsg("Switch Freighter to Stellar Testnet before signing.");
+    if (signerMode === "wallet" && isWrongNetwork) {
+      setErrorMsg(`Switch ${walletName} to Stellar Testnet before signing.`);
       return;
     }
     if (!/^\d+$/.test(invoiceIdInput.trim())) {
@@ -281,7 +283,7 @@ export function DeployStudio({
         setBusyText("Publishing invoice…");
         await onEnsureMerchantFunded();
       } else {
-        setBusyText("Confirm in Freighter…");
+        setBusyText(`Confirm in ${walletName}…`);
       }
       const id = BigInt(invoiceIdInput.trim());
       const expirySeconds = Number(expiryChoice);
@@ -322,7 +324,7 @@ export function DeployStudio({
         <p className="mt-2 text-sm text-zinc-400">
           Non-custodial contract owned by{" "}
           <span className="font-mono text-zinc-200">
-            {signerMode === "freighter" ? "your Freighter wallet" : "your demo wallet"}
+            {signerMode === "wallet" ? `your ${walletName} wallet` : "your demo wallet"}
           </span>
           . Zero admin keys.
         </p>

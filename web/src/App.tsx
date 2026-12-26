@@ -14,11 +14,12 @@ import {
   keypairSigner,
 } from "./lib/stellar";
 import {
-  checkFreighter,
-  connectFreighter,
-  createFreighterSigner,
+  type ConnectedWallet,
+  createWalletSigner,
+  disconnectWallet,
 } from "./lib/wallet";
 import { LiveSplitView } from "./components/LiveSplitView";
+import { WalletModal } from "./components/WalletModal";
 import { WeirMark } from "./components/ui/Icons";
 import { AddressChip, Button, Tooltip } from "./components/ui/Primitives";
 import { CreateSkeleton, DashboardSkeleton } from "./components/ui/Skeletons";
@@ -89,12 +90,10 @@ export default function App() {
   const [merchantBalance, setMerchantBalance] = useState<string>("—");
   const [payerBalance, setPayerBalance] = useState<string>("—");
 
-  const [freighterAddr, setFreighterAddr] = useState<string | null>(null);
-  const [freighterNetwork, setFreighterNetwork] = useState<string | null>(null);
-  const [freighterBalance, setFreighterBalance] = useState<string>("—");
-  const [freighterError, setFreighterError] = useState<string | null>(null);
-  const [connectingWallet, setConnectingWallet] = useState(false);
-  const [walletMode, setWalletMode] = useState<"freighter" | "demo">("demo");
+  const [connectedWallet, setConnectedWallet] = useState<ConnectedWallet | null>(null);
+  const [walletBalance, setWalletBalance] = useState<string>("—");
+  const [walletModalOpen, setWalletModalOpen] = useState(false);
+  const [walletMode, setWalletMode] = useState<"wallet" | "demo">("demo");
 
   const [keysOpen, setKeysOpen] = useState(false);
   const [fundingKeys, setFundingKeys] = useState(false);
@@ -105,29 +104,30 @@ export default function App() {
   const [loadingState, setLoadingState] = useState(false);
   const [loadingEvents, setLoadingEvents] = useState(false);
 
-  const activeMode: "freighter" | "demo" =
-    walletMode === "freighter" && freighterAddr ? "freighter" : "demo";
+  const activeMode: "wallet" | "demo" =
+    walletMode === "wallet" && connectedWallet ? "wallet" : "demo";
 
   const merchantSigner = useMemo(
     () =>
-      activeMode === "freighter" && freighterAddr
-        ? createFreighterSigner(freighterAddr)
+      activeMode === "wallet" && connectedWallet
+        ? createWalletSigner(connectedWallet.address)
         : keypairSigner(merchantKp),
-    [activeMode, freighterAddr, merchantKp]
+    [activeMode, connectedWallet, merchantKp]
   );
 
   const payerSigner = useMemo(
     () =>
-      activeMode === "freighter" && freighterAddr
-        ? createFreighterSigner(freighterAddr)
+      activeMode === "wallet" && connectedWallet
+        ? createWalletSigner(connectedWallet.address)
         : keypairSigner(payerKp),
-    [activeMode, freighterAddr, payerKp]
+    [activeMode, connectedWallet, payerKp]
   );
 
   const isWrongNetwork =
-    activeMode === "freighter" &&
-    freighterNetwork !== null &&
-    freighterNetwork.toUpperCase() !== "TESTNET";
+    activeMode === "wallet" &&
+    connectedWallet?.network !== null &&
+    connectedWallet?.network !== undefined &&
+    connectedWallet.network.toUpperCase() !== "TESTNET";
 
   const syncUrl = useCallback(
     (splitterId: string, invoiceId: bigint | null, view: ViewTab, payMode: boolean) => {
@@ -154,27 +154,16 @@ export default function App() {
     }
   }, [rawSplitterParam, selectedInvoiceId, tab, clientMode, syncUrl]);
 
-  useEffect(() => {
-    void (async () => {
-      const status = await checkFreighter();
-      if (status.address) {
-        setFreighterAddr(status.address);
-        setFreighterNetwork(status.network);
-        setWalletMode("freighter");
-      }
-    })();
-  }, []);
-
   const refreshBalances = useCallback(async () => {
-    const [m, p, f] = await Promise.all([
+    const [m, p, w] = await Promise.all([
       fetchAccountXlmBalance(merchantKp.publicKey()),
       fetchAccountXlmBalance(payerKp.publicKey()),
-      freighterAddr ? fetchAccountXlmBalance(freighterAddr) : Promise.resolve("—"),
+      connectedWallet ? fetchAccountXlmBalance(connectedWallet.address) : Promise.resolve("—"),
     ]);
     setMerchantBalance(m);
     setPayerBalance(p);
-    setFreighterBalance(f);
-  }, [merchantKp, payerKp, freighterAddr]);
+    setWalletBalance(w);
+  }, [merchantKp, payerKp, connectedWallet]);
 
   const refreshState = useCallback(async () => {
     setLoadingState(true);
@@ -219,27 +208,23 @@ export default function App() {
     void refreshBalances();
   }, [refreshBalances]);
 
-  const handleConnectFreighter = async () => {
-    setFreighterError(null);
-    setConnectingWallet(true);
-    try {
-      const res = await connectFreighter();
-      setFreighterAddr(res.address);
-      setFreighterNetwork(res.network);
-      setWalletMode("freighter");
-      setKeysOpen(false);
-      const bal = await fetchAccountXlmBalance(res.address);
-      setFreighterBalance(bal);
-    } catch (err) {
-      setFreighterError(err instanceof Error ? err.message : String(err));
-      setKeysOpen(true);
-    } finally {
-      setConnectingWallet(false);
-    }
+  const handleWalletConnected = (wallet: ConnectedWallet) => {
+    setConnectedWallet(wallet);
+    setWalletMode("wallet");
+    setKeysOpen(false);
+    void fetchAccountXlmBalance(wallet.address).then(setWalletBalance);
+  };
+
+  const handleDisconnectWallet = () => {
+    void disconnectWallet();
+    setConnectedWallet(null);
+    setWalletBalance("—");
+    setWalletMode("demo");
+    setKeysOpen(false);
   };
 
   const ensureMerchantFunded = useCallback(async () => {
-    if (activeMode === "freighter") return;
+    if (activeMode === "wallet") return;
     const bal = await fetchAccountXlmBalance(merchantKp.publicKey());
     if (bal === "Unfunded" || bal === "0") {
       await fundWithFriendbot(merchantKp.publicKey());
@@ -248,7 +233,7 @@ export default function App() {
   }, [activeMode, merchantKp, refreshBalances]);
 
   const ensurePayerFunded = useCallback(async () => {
-    if (activeMode === "freighter") return;
+    if (activeMode === "wallet") return;
     const bal = await fetchAccountXlmBalance(payerKp.publicKey());
     if (bal === "Unfunded" || bal === "0") {
       await fundWithFriendbot(payerKp.publicKey());
@@ -286,7 +271,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex min-h-screen flex-col">
-        <header className="sticky top-0 z-30 overflow-x-clip bg-obsidian/80 backdrop-blur-md">
+        <header className="sticky top-0 z-30 overflow-x-clip bg-obsidian/85 backdrop-blur-md">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-4 sm:gap-3 sm:px-6">
             <button
               type="button"
@@ -337,7 +322,7 @@ export default function App() {
             )}
 
             <div className="relative flex shrink-0 items-center gap-1.5">
-              {activeMode === "freighter" && freighterAddr ? (
+              {activeMode === "wallet" && connectedWallet ? (
                 <button
                   type="button"
                   onClick={() => setKeysOpen((v) => !v)}
@@ -348,15 +333,17 @@ export default function App() {
                       isWrongNetwork ? "bg-amber-400" : "bg-teal-400"
                     }`}
                   />
-                  <span>{shortAddr(freighterAddr, 4, 4)}</span>
+                  <span>{shortAddr(connectedWallet.address, 4, 4)}</span>
                 </button>
               ) : (
                 <>
                   <Button
                     size="sm"
                     variant="secondary"
-                    loading={connectingWallet}
-                    onClick={() => void handleConnectFreighter()}
+                    onClick={() => {
+                      setKeysOpen(false);
+                      setWalletModalOpen(true);
+                    }}
                     className="rounded-full"
                   >
                     <Wallet className="h-3.5 w-3.5 text-teal-400" weight="duotone" />
@@ -387,40 +374,38 @@ export default function App() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 4, scale: 0.98 }}
                     transition={{ duration: 0.14 }}
-                    className="absolute right-0 top-full mt-2 w-72 rounded-2xl bg-elevated/95 p-4 shadow-[0_24px_60px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl"
+                    className="absolute right-0 top-full z-50 mt-2 w-72 rounded-2xl bg-[#161b26] p-4 shadow-[0_28px_70px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.09)]"
                   >
-                    {freighterError && (
-                      <div className="mb-3 rounded-xl bg-rose-500/12 px-3 py-2 text-[11px] text-rose-200">
-                        {freighterError}
-                      </div>
-                    )}
-
-                    {activeMode === "freighter" && freighterAddr ? (
+                    {activeMode === "wallet" && connectedWallet ? (
                       <div className="space-y-3 text-xs">
                         <div className="flex items-center justify-between">
-                          <span className="font-medium text-zinc-200">Freighter Wallet</span>
+                          <span className="font-medium text-zinc-100">
+                            {connectedWallet.walletName}
+                          </span>
                           <span
                             className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                               isWrongNetwork
-                                ? "bg-amber-500/15 text-amber-300"
-                                : "bg-teal-500/15 text-teal-300"
+                                ? "bg-amber-500/18 text-amber-200"
+                                : "bg-teal-500/18 text-teal-200"
                             }`}
                           >
-                            {freighterNetwork || "UNKNOWN"}
+                            {connectedWallet.network || "TESTNET"}
                           </span>
                         </div>
                         {isWrongNetwork && (
-                          <div className="flex items-center gap-2 rounded-xl bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-200">
+                          <div className="flex items-center gap-2 rounded-xl bg-amber-500/14 px-2.5 py-2 text-[11px] text-amber-200">
                             <Warning className="h-3.5 w-3.5 shrink-0" weight="duotone" />
-                            Switch Freighter to Testnet.
+                            Switch {connectedWallet.walletName} to Testnet.
                           </div>
                         )}
                         <div className="flex items-center justify-between font-mono text-[11px]">
-                          <span className="text-zinc-400">{shortAddr(freighterAddr, 7, 5)}</span>
-                          <span className="text-zinc-200 tabular-nums">
-                            {freighterBalance === "Unfunded" || freighterBalance === "Unavailable"
-                              ? freighterBalance
-                              : `${freighterBalance} XLM`}
+                          <span className="text-zinc-400">
+                            {shortAddr(connectedWallet.address, 7, 5)}
+                          </span>
+                          <span className="text-zinc-100 tabular-nums">
+                            {walletBalance === "Unfunded" || walletBalance === "Unavailable"
+                              ? walletBalance
+                              : `${walletBalance} XLM`}
                           </span>
                         </div>
                         <div className="flex items-center gap-2 pt-1">
@@ -435,44 +420,46 @@ export default function App() {
                           >
                             Use Demo Mode
                           </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => {
-                              setFreighterAddr(null);
-                              setFreighterNetwork(null);
-                              setWalletMode("demo");
-                              setKeysOpen(false);
-                            }}
-                          >
+                          <Button size="sm" variant="ghost" onClick={handleDisconnectWallet}>
                             Disconnect
                           </Button>
                         </div>
                       </div>
                     ) : (
                       <>
-                        <div className="mb-3 flex items-center justify-between gap-2 text-xs font-medium text-zinc-200">
+                        <div className="mb-3 flex items-center justify-between gap-2 text-xs font-medium text-zinc-100">
                           <span className="inline-flex items-center gap-2">
                             <Wallet className="h-3.5 w-3.5 text-teal-400" weight="duotone" />
                             Demo Testnet Keys
                           </span>
-                          {freighterAddr && (
+                          {connectedWallet ? (
                             <button
                               type="button"
                               onClick={() => {
-                                setWalletMode("freighter");
+                                setWalletMode("wallet");
                                 setKeysOpen(false);
                               }}
                               className="cursor-pointer text-[11px] font-medium text-teal-300 hover:text-teal-200"
                             >
-                              Use Freighter
+                              Use {connectedWallet.walletName}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setKeysOpen(false);
+                                setWalletModalOpen(true);
+                              }}
+                              className="cursor-pointer text-[11px] font-medium text-teal-300 hover:text-teal-200"
+                            >
+                              Connect wallet
                             </button>
                           )}
                         </div>
                         <div className="space-y-2.5 text-xs">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-zinc-400">Merchant</span>
-                            <span className="font-mono text-zinc-200 tabular-nums">
+                            <span className="font-mono text-zinc-100 tabular-nums">
                               {merchantBalance === "Unfunded" || merchantBalance === "Unavailable"
                                 ? merchantBalance
                                 : `${merchantBalance} XLM`}
@@ -483,7 +470,7 @@ export default function App() {
                           </div>
                           <div className="flex items-center justify-between gap-2 pt-1">
                             <span className="text-zinc-400">Payer</span>
-                            <span className="font-mono text-zinc-200 tabular-nums">
+                            <span className="font-mono text-zinc-100 tabular-nums">
                               {payerBalance === "Unfunded" || payerBalance === "Unavailable"
                                 ? payerBalance
                                 : `${payerBalance} XLM`}
@@ -532,6 +519,7 @@ export default function App() {
                   activeInvoice={activeInvoice}
                   payerSigner={payerSigner}
                   signerMode={activeMode}
+                  walletName={connectedWallet?.walletName ?? "Wallet"}
                   isWrongNetwork={isWrongNetwork}
                   deposits={deposits}
                   isClientMode={clientMode}
@@ -549,7 +537,7 @@ export default function App() {
                     setClientMode(true);
                     syncUrl(activeSplitterId, selectedInvoiceId, "live", true);
                   }}
-                  onConnectFreighter={handleConnectFreighter}
+                  onOpenWalletModal={() => setWalletModalOpen(true)}
                   onPaymentComplete={async () => {
                     await Promise.all([
                       refreshState(),
@@ -568,6 +556,7 @@ export default function App() {
                     activeSplitterId={activeSplitterId}
                     merchantSigner={merchantSigner}
                     signerMode={activeMode}
+                    walletName={connectedWallet?.walletName ?? "Wallet"}
                     isWrongNetwork={isWrongNetwork}
                     deposits={deposits}
                     eventsError={eventsError}
@@ -607,6 +596,7 @@ export default function App() {
                     merchantSigner={merchantSigner}
                     defaultSecondaryAddress={payerKp.publicKey()}
                     signerMode={activeMode}
+                    walletName={connectedWallet?.walletName ?? "Wallet"}
                     isWrongNetwork={isWrongNetwork}
                     onSelectSplitter={(id) => {
                       setActiveSplitterId(id);
@@ -648,6 +638,16 @@ export default function App() {
             </button>
           )}
         </footer>
+
+        <WalletModal
+          open={walletModalOpen}
+          onClose={() => setWalletModalOpen(false)}
+          onConnected={handleWalletConnected}
+          onUseDemo={() => {
+            setWalletMode("demo");
+            setKeysOpen(true);
+          }}
+        />
       </div>
     </MotionConfig>
   );

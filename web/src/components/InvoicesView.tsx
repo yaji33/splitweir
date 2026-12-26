@@ -59,7 +59,8 @@ interface InvoicesViewProps {
   splitterState: SplitterState | null;
   activeSplitterId: string;
   merchantSigner: WalletSigner;
-  signerMode: "freighter" | "demo";
+  signerMode: "wallet" | "demo";
+  walletName: string;
   isWrongNetwork: boolean;
   deposits: MuxedDepositEvent[];
   eventsError: string | null;
@@ -79,6 +80,7 @@ export function InvoicesView({
   activeSplitterId,
   merchantSigner,
   signerMode,
+  walletName,
   isWrongNetwork,
   deposits,
   eventsError,
@@ -148,8 +150,8 @@ export function InvoicesView({
 
   const handleSettle = async (inv: InvoiceRecord) => {
     setNotice(null);
-    if (signerMode === "freighter" && isWrongNetwork) {
-      setNotice({ text: "Switch Freighter to Stellar Testnet before signing.", error: true });
+    if (signerMode === "wallet" && isWrongNetwork) {
+      setNotice({ text: `Switch ${walletName} to Stellar Testnet before signing.`, error: true });
       return;
     }
     setBusyAction(`settle-${inv.id}`);
@@ -172,8 +174,8 @@ export function InvoicesView({
 
   const handleCancel = async (inv: InvoiceRecord) => {
     setNotice(null);
-    if (signerMode === "freighter" && isWrongNetwork) {
-      setNotice({ text: "Switch Freighter to Stellar Testnet before signing.", error: true });
+    if (signerMode === "wallet" && isWrongNetwork) {
+      setNotice({ text: `Switch ${walletName} to Stellar Testnet before signing.`, error: true });
       return;
     }
     setBusyAction(`cancel-${inv.id}`);
@@ -192,8 +194,8 @@ export function InvoicesView({
   const handleSweep = async (e: React.FormEvent) => {
     e.preventDefault();
     setNotice(null);
-    if (signerMode === "freighter" && isWrongNetwork) {
-      setNotice({ text: "Switch Freighter to Stellar Testnet before signing.", error: true });
+    if (signerMode === "wallet" && isWrongNetwork) {
+      setNotice({ text: `Switch ${walletName} to Stellar Testnet before signing.`, error: true });
       return;
     }
     if (!isValidPublicKey(sweepRecipient.trim())) {

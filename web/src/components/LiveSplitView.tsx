@@ -53,7 +53,8 @@ interface LiveSplitViewProps {
   invoices: InvoiceRecord[];
   activeInvoice: InvoiceRecord | null;
   payerSigner: WalletSigner;
-  signerMode: "freighter" | "demo";
+  signerMode: "wallet" | "demo";
+  walletName: string;
   isWrongNetwork: boolean;
   deposits: MuxedDepositEvent[];
   isClientMode: boolean;
@@ -61,7 +62,7 @@ interface LiveSplitViewProps {
   onSelectInvoice: (id: bigint) => void;
   onGoToInvoices: () => void;
   onToggleClientMode?: () => void;
-  onConnectFreighter: () => Promise<void>;
+  onOpenWalletModal: () => void;
   onPaymentComplete: () => Promise<void>;
   onEnsurePayerFunded: () => Promise<void>;
 }
@@ -88,6 +89,7 @@ export function LiveSplitView({
   activeInvoice,
   payerSigner,
   signerMode,
+  walletName,
   isWrongNetwork,
   deposits,
   isClientMode,
@@ -95,7 +97,7 @@ export function LiveSplitView({
   onSelectInvoice,
   onGoToInvoices,
   onToggleClientMode,
-  onConnectFreighter,
+  onOpenWalletModal,
   onPaymentComplete,
   onEnsurePayerFunded,
 }: LiveSplitViewProps) {
@@ -177,8 +179,8 @@ export function LiveSplitView({
     if (!activeInvoice) return;
     setErrorMsg(null);
     setReceipt(null);
-    if (signerMode === "freighter" && isWrongNetwork) {
-      setErrorMsg("Switch Freighter to Stellar Testnet before signing.");
+    if (signerMode === "wallet" && isWrongNetwork) {
+      setErrorMsg(`Switch ${walletName} to Stellar Testnet before signing.`);
       return;
     }
     if (activeAmountStroops <= 0n) {
@@ -191,7 +193,7 @@ export function LiveSplitView({
         setBusyStep("Funding demo payer…");
         await onEnsurePayerFunded();
       } else {
-        setBusyStep("Confirm in Freighter…");
+        setBusyStep(`Confirm in ${walletName}…`);
       }
       const result =
         flow === "A"
@@ -240,12 +242,12 @@ export function LiveSplitView({
   const handleSettleNow = async () => {
     if (!activeInvoice || !receipt) return;
     setErrorMsg(null);
-    if (signerMode === "freighter" && isWrongNetwork) {
-      setErrorMsg("Switch Freighter to Stellar Testnet before signing.");
+    if (signerMode === "wallet" && isWrongNetwork) {
+      setErrorMsg(`Switch ${walletName} to Stellar Testnet before signing.`);
       return;
     }
     setBusyFlow("SETTLE");
-    setBusyStep(signerMode === "demo" ? "Settling permissionlessly…" : "Confirm settle in Freighter…");
+    setBusyStep(signerMode === "demo" ? "Settling permissionlessly…" : `Confirm settle in ${walletName}…`);
     try {
       if (signerMode === "demo") await onEnsurePayerFunded();
       const { txHash } = await settleDepositFlowB(
@@ -425,7 +427,7 @@ export function LiveSplitView({
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 4, scale: 0.98 }}
                       transition={{ duration: 0.12 }}
-                      className="absolute left-0 top-full z-40 mt-2 max-h-64 w-80 overflow-y-auto rounded-2xl bg-elevated/95 p-1.5 shadow-[0_24px_56px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl"
+                      className="absolute left-0 top-full z-40 mt-2 max-h-64 w-80 overflow-y-auto rounded-2xl bg-[#161b26] p-1.5 shadow-[0_24px_60px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.08)]"
                     >
                       {invoices.map((inv) => {
                         const active = activeInvoice.id === inv.id;
@@ -502,7 +504,7 @@ export function LiveSplitView({
               )}
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] text-zinc-300">
                 <Wallet className="h-3 w-3 text-teal-400" weight="duotone" />
-                {signerMode === "freighter"
+                {signerMode === "wallet"
                   ? shortAddr(payerSigner.publicKey, 4, 4)
                   : "Demo Payer"}
               </span>
@@ -629,10 +631,10 @@ export function LiveSplitView({
               <span>Using auto-funded Testnet demo payer.</span>
               <button
                 type="button"
-                onClick={() => void onConnectFreighter()}
+                onClick={onOpenWalletModal}
                 className="cursor-pointer font-medium text-teal-300 transition-colors hover:text-teal-200"
               >
-                Pay with Freighter instead
+                Pay with wallet instead
               </button>
             </div>
           )}

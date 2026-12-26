@@ -22,6 +22,14 @@ export default defineConfig({
           if (!id.includes("node_modules")) return undefined;
           if (id.includes("@phosphor-icons")) return "icons";
           if (id.includes("motion")) return "motion";
+          if (
+            id.includes("@creit.tech/stellar-wallets-kit") ||
+            id.includes("@albedo-link") ||
+            id.includes("@lobstrco") ||
+            id.includes("@creit.tech/xbull")
+          ) {
+            return "wallets";
+          }
           if (id.includes("@stellar/stellar-base") || id.includes("node_modules/buffer")) {
             return "stellar-base";
           }
