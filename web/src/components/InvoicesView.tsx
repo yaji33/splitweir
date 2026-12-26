@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  ArrowRight,
   ArrowsClockwise,
   Broom,
+  Check,
   DownloadSimple,
+  LinkSimple,
   Plus,
   QrCode,
   RocketLaunch,
@@ -99,6 +100,7 @@ export function InvoicesView({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; txHash?: string; error?: boolean } | null>(null);
   const [qrId, setQrId] = useState<string | null>(null);
+  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
   const [sweepOpen, setSweepOpen] = useState(false);
   const [sweepRecipient, setSweepRecipient] = useState(merchantSigner.publicKey);
   const [sweepAmount, setSweepAmount] = useState("");
@@ -147,6 +149,17 @@ export function InvoicesView({
       : heldEntries
           .map(([id, bal]) => `${formatTokenAmount(bal)} ${getTokenInfo(id).symbol}`)
           .join(" · ");
+
+  const copyPayLink = async (invoiceId: bigint) => {
+    const url = new URL(window.location.origin);
+    url.searchParams.set("splitter", activeSplitterId);
+    url.searchParams.set("invoice", String(invoiceId));
+    url.searchParams.set("mode", "pay");
+    await navigator.clipboard.writeText(url.toString());
+    const key = String(invoiceId);
+    setCopiedLinkId(key);
+    setTimeout(() => setCopiedLinkId((prev) => (prev === key ? null : prev)), 1400);
+  };
 
   const handleSettle = async (inv: InvoiceRecord) => {
     setNotice(null);
@@ -325,14 +338,17 @@ export function InvoicesView({
             </span>
           </div>
           <div className="mt-2 font-mono text-2xl font-semibold text-white tabular-nums">
-            {openCount}{" "}
-            <span className="text-xs font-normal text-zinc-500">open / {totalCount} total</span>
+            {paidCount}{" "}
+            <span className="text-xs font-normal text-zinc-500">paid / {totalCount} total</span>
           </div>
           <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
             <div
               className="h-full rounded-full bg-gradient-to-r from-teal-400 to-sky-400 transition-all duration-500"
               style={{ width: `${paidRatio}%` }}
             />
+          </div>
+          <div className="mt-1.5 text-[11px] text-zinc-500 tabular-nums">
+            {openCount} open · {paidRatio}% settled
           </div>
         </div>
 
@@ -436,21 +452,47 @@ export function InvoicesView({
                 const showQr = qrId === String(inv.id);
                 const latestDeposit = deposits.find((ev) => ev.muxedId === String(inv.id));
                 const hasContractRecipient = inv.splits.some((s) => s.recipient.startsWith("C"));
+                const paidRel = latestDeposit ? formatRelativeTime(latestDeposit.createdAt) : "";
+                const amountHeadline =
+                  inv.amount > 0n
+                    ? `${formatTokenAmount(inv.amount)} ${invSymbol}`
+                    : `${formatTokenAmount(inv.totalPaid)} ${invSymbol}`;
+                const amountSubline =
+                  inv.amount > 0n
+                    ? inv.status === "Paid"
+                      ? paidRel
+                        ? `Paid · ${paidRel}`
+                        : "Paid"
+                      : inv.totalPaid > 0n
+                      ? `${formatTokenAmount(inv.totalPaid)} collected`
+                      : "Fixed · unpaid"
+                    : inv.paymentCount > 0
+                    ? `Collected · ${inv.paymentCount} ${inv.paymentCount === 1 ? "tx" : "txs"}`
+                    : "Open amount";
+                const linkCopied = copiedLinkId === String(inv.id);
 
                 return (
                   <div
                     key={String(inv.id)}
-                    className="surface-tile rounded-2xl p-4 transition-colors hover:bg-elevated"
+                    onClick={() => onOpenInvoice(inv.id)}
+                    className="surface-tile cursor-pointer rounded-2xl p-4 transition-colors hover:bg-elevated"
                   >
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="min-w-0 space-y-2">
+                      <div className="min-w-0 flex-1 space-y-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-xs text-zinc-500 tabular-nums">
                             #{String(inv.id)}
                           </span>
-                          <span className="text-sm font-medium text-zinc-100">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenInvoice(inv.id);
+                            }}
+                            className="cursor-pointer text-left text-sm font-medium text-zinc-100 transition-colors hover:text-teal-300"
+                          >
                             {inv.memoLabel}
-                          </span>
+                          </button>
                           <StatusDot status={inv.status} />
                           {hasContractRecipient && (
                             <span className="inline-flex items-center gap-0.5 rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-sky-300">
@@ -471,81 +513,37 @@ export function InvoicesView({
                           )}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                          <AddressChip value={inv.muxedAddress} head={7} tail={5} />
-                          <button
-                            type="button"
-                            onClick={() => setQrId(showQr ? null : String(inv.id))}
-                            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12] hover:text-teal-300"
-                            aria-label="Toggle QR"
-                          >
-                            <QrCode className="h-3.5 w-3.5" weight="duotone" />
-                          </button>
-                          <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                            {inv.splits.map((s) => bpsToPercent(s.bps)).join(" / ")}
-                          </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {inv.splits.map((s, i) => {
+                            const color = BAR_COLORS[i % BAR_COLORS.length];
+                            const label = s.role?.trim() || shortAddr(s.recipient, 4, 3);
+                            return (
+                              <span
+                                key={i}
+                                style={{
+                                  backgroundColor: `${color}18`,
+                                  color,
+                                }}
+                                className="rounded-md px-1.5 py-0.5 text-[10px] font-medium tabular-nums"
+                              >
+                                {label} {bpsToPercent(s.bps)}
+                              </span>
+                            );
+                          })}
                         </div>
                       </div>
 
-                      <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+                      <div className="flex shrink-0 flex-col sm:items-end">
                         <span className="font-mono text-sm font-semibold text-white tabular-nums">
-                          {inv.amount > 0n
-                            ? `${formatTokenAmount(inv.amount)} ${invSymbol}`
-                            : inv.totalPaid > 0n
-                            ? `${formatTokenAmount(inv.totalPaid)} ${invSymbol}`
-                            : `Open · ${invSymbol}`}
+                          {amountHeadline}
                         </span>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {latestDeposit && (
-                            <Tooltip align="right" content="Open printable verifiable payment receipt.">
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                aria-label={`Receipt for #${inv.id}`}
-                                onClick={() =>
-                                  setReceiptTarget({ invoice: inv, deposit: latestDeposit })
-                                }
-                              >
-                                <SealCheck className="h-3.5 w-3.5 text-teal-300" weight="duotone" />
-                              </Button>
-                            </Tooltip>
-                          )}
-                          {canSettle && (
-                            <Tooltip
-                              align="right"
-                              content="Permissionless: anyone can settle a funded Flow B deposit to its locked on-chain recipients."
-                            >
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                loading={busyAction === `settle-${inv.id}`}
-                                disabled={busyAction !== null}
-                                onClick={() => handleSettle(inv)}
-                              >
-                                Settle
-                              </Button>
-                            </Tooltip>
-                          )}
-                          {isOwner && inv.status === "Open" && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              loading={busyAction === `cancel-${inv.id}`}
-                              disabled={busyAction !== null}
-                              onClick={() => handleCancel(inv)}
-                            >
-                              Cancel
-                            </Button>
-                          )}
-                          <Button size="sm" variant="secondary" onClick={() => onOpenInvoice(inv.id)}>
-                            Open
-                            <ArrowRight className="h-3.5 w-3.5" weight="bold" />
-                          </Button>
-                        </div>
+                        <span className="mt-0.5 text-[11px] text-zinc-500 tabular-nums">
+                          {amountSubline}
+                        </span>
                       </div>
                     </div>
 
-                    <div className="mt-3 flex h-1.5 w-full overflow-hidden rounded-full bg-black/30">
+                    <div className="mt-3 flex h-1 w-full overflow-hidden rounded-full bg-black/30">
                       {inv.splits.map((s, i) => (
                         <div
                           key={i}
@@ -559,6 +557,89 @@ export function InvoicesView({
                       ))}
                     </div>
 
+                    <div
+                      className="mt-3 flex flex-wrap items-center justify-between gap-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <AddressChip
+                          value={inv.muxedAddress}
+                          head={6}
+                          tail={4}
+                          className="px-2 py-0.5 text-[10px]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setQrId(showQr ? null : String(inv.id))}
+                          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md bg-white/[0.06] text-zinc-300 transition-colors hover:bg-white/[0.12] hover:text-teal-300"
+                          aria-label="Toggle QR"
+                        >
+                          <QrCode className="h-3.5 w-3.5" weight="duotone" />
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {latestDeposit && (
+                          <Tooltip align="right" content="Open printable verifiable payment receipt.">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`Receipt for #${inv.id}`}
+                              onClick={() =>
+                                setReceiptTarget({ invoice: inv, deposit: latestDeposit })
+                              }
+                            >
+                              <SealCheck className="h-3.5 w-3.5 text-teal-300" weight="duotone" />
+                            </Button>
+                          </Tooltip>
+                        )}
+                        {canSettle && (
+                          <Tooltip
+                            align="right"
+                            content="Permissionless: anyone can settle a funded Flow B deposit to its locked on-chain recipients."
+                          >
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              loading={busyAction === `settle-${inv.id}`}
+                              disabled={busyAction !== null}
+                              onClick={() => handleSettle(inv)}
+                            >
+                              Settle
+                            </Button>
+                          </Tooltip>
+                        )}
+                        {isOwner && inv.status === "Open" && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            loading={busyAction === `cancel-${inv.id}`}
+                            disabled={busyAction !== null}
+                            onClick={() => handleCancel(inv)}
+                          >
+                            Cancel
+                          </Button>
+                        )}
+                        <Tooltip
+                          align="right"
+                          content="Copy hosted client checkout link (?mode=pay)"
+                        >
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => void copyPayLink(inv.id)}
+                          >
+                            {linkCopied ? (
+                              <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />
+                            ) : (
+                              <LinkSimple className="h-3.5 w-3.5" weight="bold" />
+                            )}
+                            {linkCopied ? "Copied" : "Copy link"}
+                          </Button>
+                        </Tooltip>
+                      </div>
+                    </div>
+
                     <AnimatePresence>
                       {showQr && (
                         <motion.div
@@ -566,6 +647,7 @@ export function InvoicesView({
                           animate={{ opacity: 1, height: "auto" }}
                           exit={{ opacity: 0, height: 0 }}
                           className="overflow-hidden"
+                          onClick={(e) => e.stopPropagation()}
                         >
                           <div className="mt-3 flex flex-col items-start gap-4 rounded-xl bg-black/30 p-3.5 sm:flex-row sm:items-center">
                             <div className="rounded-lg bg-white p-2">
@@ -589,12 +671,12 @@ export function InvoicesView({
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 px-1">
             <Tooltip
               align="left"
-              content="Protocol 30 SAC transfer events tagging each incoming deposit with its invoice ID."
+              content="Protocol 30 SAC to_muxed_id transfer events tagging each incoming deposit with its invoice ID."
             >
               <div tabIndex={0} className="flex cursor-help items-center gap-2">
                 <LedgerStreamIcon className="h-4 w-4 text-teal-400" />
                 <h2 className="text-sm font-medium text-zinc-100">
-                  Live to_muxed_id
+                  Live settlements
                 </h2>
               </div>
             </Tooltip>
@@ -670,22 +752,25 @@ export function InvoicesView({
             <div className="space-y-2">
               {deposits.map((ev) => {
                 const relTime = formatRelativeTime(ev.createdAt);
+                const matchingInv = allInvoices.find((i) => String(i.id) === ev.muxedId);
                 return (
                   <div
                     key={ev.id}
                     className="surface-tile flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-xs transition-colors hover:bg-elevated"
                   >
                     <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="rounded-md bg-teal-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-teal-300 tabular-nums">
+                      <div className="flex items-center gap-1.5">
+                        <span className="shrink-0 rounded-md bg-teal-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-teal-300 tabular-nums">
                           #{ev.muxedId}
                         </span>
-                        <span className="truncate font-mono text-[11px] text-zinc-300">
-                          {shortAddr(ev.from, 5, 4)}
-                        </span>
+                        {matchingInv && (
+                          <span className="truncate text-[11px] font-medium text-zinc-200">
+                            {matchingInv.memoLabel}
+                          </span>
+                        )}
                       </div>
-                      <div className="font-mono text-[10px] text-zinc-500 tabular-nums">
-                        L{ev.ledger}
+                      <div className="truncate font-mono text-[10px] text-zinc-500 tabular-nums">
+                        {shortAddr(ev.from, 5, 4)} · L{ev.ledger}
                         {relTime ? ` · ${relTime}` : ""}
                       </div>
                     </div>
@@ -693,13 +778,27 @@ export function InvoicesView({
                       <span className="font-mono text-xs font-semibold text-emerald-300 tabular-nums">
                         +{formatTokenAmount(ev.amountStroops)} {getTokenInfo(ev.tokenId).symbol}
                       </span>
-                      <AddressChip
-                        value={ev.txHash}
-                        href={EXPLORER_TX_URL(ev.txHash)}
-                        head={4}
-                        tail={4}
-                        className="px-1.5 py-0.5 text-[10px]"
-                      />
+                      <div className="flex items-center gap-1">
+                        {matchingInv && (
+                          <button
+                            type="button"
+                            aria-label={`View receipt for invoice ${ev.muxedId}`}
+                            onClick={() =>
+                              setReceiptTarget({ invoice: matchingInv, deposit: ev })
+                            }
+                            className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-md bg-white/[0.06] text-zinc-300 transition-colors hover:bg-white/[0.12] hover:text-teal-300"
+                          >
+                            <SealCheck className="h-3 w-3 text-teal-300" weight="duotone" />
+                          </button>
+                        )}
+                        <AddressChip
+                          value={ev.txHash}
+                          href={EXPLORER_TX_URL(ev.txHash)}
+                          head={4}
+                          tail={4}
+                          className="px-1.5 py-0.5 text-[10px]"
+                        />
+                      </div>
                     </div>
                   </div>
                 );
