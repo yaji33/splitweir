@@ -1,16 +1,18 @@
 import { useState } from "react";
-import { Keypair } from "@stellar/stellar-sdk";
 import { GitFork, Plus, RocketLaunch, Sparkle, Trash } from "@phosphor-icons/react";
 import {
   CONFIG,
   EXPLORER_TX_URL,
   bpsToPercent,
-  xlmToStroops,
+  getTokenInfo,
+  parseTokenAmount,
 } from "../lib/config";
 import {
   type SplitterState,
+  type WalletSigner,
   createInvoice,
   deployMerchantSplitter,
+  isValidContractId,
   isValidPublicKey,
 } from "../lib/stellar";
 import { cn } from "../lib/cn";
@@ -20,44 +22,63 @@ import { WeirDiagram } from "./WeirDiagram";
 interface DeployStudioProps {
   splitterState: SplitterState | null;
   activeSplitterId: string;
-  merchantKeypair: Keypair;
-  payerPublicKey: string;
+  merchantSigner: WalletSigner;
+  defaultSecondaryAddress: string;
+  signerMode: "freighter" | "demo";
   onSelectSplitter: (id: string) => void;
   onInvoiceCreated: (invoiceId: bigint) => Promise<void>;
+  onSaveInvoiceRoles: (splitterId: string, invoiceId: bigint, roles: string[]) => void;
   onEnsureMerchantFunded: () => Promise<void>;
 }
 
 interface DraftSplit {
+  role: string;
   recipient: string;
   percent: string;
 }
 
+type AssetChoice = "XLM" | "USDC" | "CUSTOM";
+
 export function DeployStudio({
   splitterState,
   activeSplitterId,
-  merchantKeypair,
-  payerPublicKey,
+  merchantSigner,
+  defaultSecondaryAddress,
+  signerMode,
   onSelectSplitter,
   onInvoiceCreated,
+  onSaveInvoiceRoles,
   onEnsureMerchantFunded,
 }: DeployStudioProps) {
-  const isOwner = splitterState?.owner === merchantKeypair.publicKey();
+  const isOwner = splitterState?.owner === merchantSigner.publicKey;
 
   const [invoiceIdInput, setInvoiceIdInput] = useState(() =>
     String(Math.floor(4000 + Math.random() * 5000))
   );
   const [memoLabel, setMemoLabel] = useState("Studio Retainer");
+  const [assetChoice, setAssetChoice] = useState<AssetChoice>("XLM");
+  const [customTokenId, setCustomTokenId] = useState("");
   const [amountInput, setAmountInput] = useState("5");
   const [isOpenAmount, setIsOpenAmount] = useState(false);
   const [splits, setSplits] = useState<DraftSplit[]>([
-    { recipient: merchantKeypair.publicKey(), percent: "75" },
-    { recipient: payerPublicKey, percent: "25" },
+    { role: "Studio", recipient: merchantSigner.publicKey, percent: "75" },
+    { role: "Tax Vault", recipient: defaultSecondaryAddress, percent: "25" },
   ]);
 
   const [busy, setBusy] = useState<"deploy" | "create" | null>(null);
   const [busyText, setBusyText] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastTx, setLastTx] = useState<string | null>(null);
+
+  const selectedTokenId =
+    assetChoice === "XLM"
+      ? CONFIG.nativeXlmSacId
+      : assetChoice === "USDC"
+      ? CONFIG.testnetUsdcSacId
+      : customTokenId.trim();
+
+  const tokenSymbol =
+    assetChoice === "CUSTOM" ? getTokenInfo(selectedTokenId).symbol : assetChoice;
 
   const parsedBps = splits.map((s) => {
     const n = Number(s.percent);
@@ -68,7 +89,7 @@ export function DeployStudio({
   let previewStroops = 0n;
   if (!isOpenAmount) {
     try {
-      previewStroops = xlmToStroops(amountInput);
+      previewStroops = parseTokenAmount(amountInput);
     } catch {
       previewStroops = 0n;
     }
@@ -79,13 +100,17 @@ export function DeployStudio({
     setLastTx(null);
     setBusy("deploy");
     try {
-      setBusyText("Funding merchant…");
-      await onEnsureMerchantFunded();
-      setBusyText("Deploying contract…");
-      const { contractId, txHash } = await deployMerchantSplitter(merchantKeypair);
+      if (signerMode === "demo") {
+        setBusyText("Funding demo merchant…");
+        await onEnsureMerchantFunded();
+        setBusyText("Deploying contract…");
+      } else {
+        setBusyText("Confirm in Freighter…");
+      }
+      const { contractId, txHash } = await deployMerchantSplitter(merchantSigner);
       setSplits([
-        { recipient: merchantKeypair.publicKey(), percent: "75" },
-        { recipient: payerPublicKey, percent: "25" },
+        { role: "Studio", recipient: merchantSigner.publicKey, percent: "75" },
+        { role: "Tax Vault", recipient: defaultSecondaryAddress, percent: "25" },
       ]);
       setLastTx(txHash);
       onSelectSplitter(contractId);
@@ -106,6 +131,10 @@ export function DeployStudio({
       setErrorMsg("Invoice ID must be a whole number.");
       return;
     }
+    if (!isValidContractId(selectedTokenId)) {
+      setErrorMsg("Enter a valid C… token contract ID.");
+      return;
+    }
     if (totalBps !== 10_000) {
       setErrorMsg(`Splits must total 100% (currently ${bpsToPercent(totalBps)}).`);
       return;
@@ -120,7 +149,7 @@ export function DeployStudio({
     let amountStroops = 0n;
     if (!isOpenAmount) {
       try {
-        amountStroops = xlmToStroops(amountInput);
+        amountStroops = parseTokenAmount(amountInput);
         if (amountStroops <= 0n) throw new Error("Amount must be greater than 0.");
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : "Invalid amount.");
@@ -130,12 +159,16 @@ export function DeployStudio({
 
     setBusy("create");
     try {
-      setBusyText("Publishing invoice…");
-      await onEnsureMerchantFunded();
+      if (signerMode === "demo") {
+        setBusyText("Publishing invoice…");
+        await onEnsureMerchantFunded();
+      } else {
+        setBusyText("Confirm in Freighter…");
+      }
       const id = BigInt(invoiceIdInput.trim());
-      const { txHash } = await createInvoice(merchantKeypair, activeSplitterId, {
+      const { txHash } = await createInvoice(merchantSigner, activeSplitterId, {
         invoiceId: id,
-        token: CONFIG.nativeXlmSacId,
+        token: selectedTokenId,
         amountStroops,
         splits: splits.map((s, idx) => ({
           recipient: s.recipient.trim(),
@@ -143,6 +176,11 @@ export function DeployStudio({
         })),
         memoLabel,
       });
+      onSaveInvoiceRoles(
+        activeSplitterId,
+        id,
+        splits.map((s) => s.role.trim())
+      );
       setLastTx(txHash);
       setInvoiceIdInput(String(Number(id) + 1));
       await onInvoiceCreated(id);
@@ -164,7 +202,11 @@ export function DeployStudio({
           Launch your own splitter
         </h1>
         <p className="mt-2 text-sm text-zinc-400">
-          Non-custodial contract. Zero admin keys.
+          Non-custodial contract owned by{" "}
+          <span className="font-mono text-zinc-200">
+            {signerMode === "freighter" ? "your Freighter wallet" : "your demo wallet"}
+          </span>
+          . Zero admin keys.
         </p>
 
         {errorMsg && (
@@ -204,8 +246,8 @@ export function DeployStudio({
           variant="ghost"
           onClick={() =>
             setSplits([
-              { recipient: merchantKeypair.publicKey(), percent: "75" },
-              { recipient: payerPublicKey, percent: "25" },
+              { role: "Studio", recipient: merchantSigner.publicKey, percent: "75" },
+              { role: "Tax Vault", recipient: defaultSecondaryAddress, percent: "25" },
             ])
           }
         >
@@ -228,6 +270,43 @@ export function DeployStudio({
           onSubmit={handleCreate}
           className="space-y-4 rounded-2xl bg-surface p-6 ring-1 ring-white/[0.06] lg:col-span-5"
         >
+          <div className="space-y-2">
+            <label className="block text-xs font-medium text-zinc-400">Asset</label>
+            <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-white/[0.04] p-1 ring-1 ring-white/[0.06]">
+              {(["XLM", "USDC", "CUSTOM"] as AssetChoice[]).map((choice) => {
+                const active = assetChoice === choice;
+                return (
+                  <button
+                    key={choice}
+                    type="button"
+                    onClick={() => setAssetChoice(choice)}
+                    className={cn(
+                      "cursor-pointer rounded-lg py-1.5 text-xs font-medium transition-colors",
+                      active
+                        ? "bg-white/[0.12] text-white"
+                        : "text-zinc-400 hover:text-zinc-200"
+                    )}
+                  >
+                    {choice === "CUSTOM" ? "Custom" : choice}
+                  </button>
+                );
+              })}
+            </div>
+            {assetChoice === "USDC" && (
+              <p className="text-[11px] text-zinc-500">
+                Sender and recipients need a Testnet USDC trustline.
+              </p>
+            )}
+            {assetChoice === "CUSTOM" && (
+              <input
+                className={cn(INPUT_CLASSES, "font-mono text-xs")}
+                placeholder="C… SAC token contract ID"
+                value={customTokenId}
+                onChange={(e) => setCustomTokenId(e.target.value)}
+              />
+            )}
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1.5 block text-xs font-medium text-zinc-400">
@@ -241,7 +320,7 @@ export function DeployStudio({
             </div>
             <div>
               <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-zinc-400">
-                <label>Amount (XLM)</label>
+                <label>Amount ({tokenSymbol})</label>
                 <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-normal text-zinc-500">
                   <input
                     type="checkbox"
@@ -286,9 +365,41 @@ export function DeployStudio({
             </div>
 
             {splits.map((s, idx) => (
-              <div key={idx} className="flex items-center gap-2">
+              <div key={idx} className="space-y-1.5 rounded-xl bg-white/[0.025] p-2.5 ring-1 ring-white/[0.05]">
+                <div className="flex items-center gap-2">
+                  <input
+                    className={cn(INPUT_CLASSES, "h-8 min-w-0 flex-1 text-xs")}
+                    placeholder="Role (e.g. Studio)"
+                    value={s.role}
+                    onChange={(e) => {
+                      const next = [...splits];
+                      next[idx] = { ...next[idx], role: e.target.value };
+                      setSplits(next);
+                    }}
+                  />
+                  <input
+                    className={cn(INPUT_CLASSES, "h-8 w-20 shrink-0 text-right font-mono text-xs tabular-nums")}
+                    placeholder="%"
+                    value={s.percent}
+                    onChange={(e) => {
+                      const next = [...splits];
+                      next[idx] = { ...next[idx], percent: e.target.value };
+                      setSplits(next);
+                    }}
+                  />
+                  {splits.length > 1 && (
+                    <button
+                      type="button"
+                      aria-label="Remove recipient"
+                      onClick={() => setSplits(splits.filter((_, i) => i !== idx))}
+                      className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-rose-500/10 hover:text-rose-300"
+                    >
+                      <Trash className="h-3.5 w-3.5" weight="duotone" />
+                    </button>
+                  )}
+                </div>
                 <input
-                  className={cn(INPUT_CLASSES, "min-w-0 flex-1 font-mono text-xs")}
+                  className={cn(INPUT_CLASSES, "h-8 w-full font-mono text-[11px]")}
                   placeholder="G… address"
                   value={s.recipient}
                   onChange={(e) => {
@@ -297,33 +408,13 @@ export function DeployStudio({
                     setSplits(next);
                   }}
                 />
-                <input
-                  className={cn(INPUT_CLASSES, "w-20 shrink-0 text-right font-mono text-xs tabular-nums")}
-                  placeholder="%"
-                  value={s.percent}
-                  onChange={(e) => {
-                    const next = [...splits];
-                    next[idx] = { ...next[idx], percent: e.target.value };
-                    setSplits(next);
-                  }}
-                />
-                {splits.length > 1 && (
-                  <button
-                    type="button"
-                    aria-label="Remove recipient"
-                    onClick={() => setSplits(splits.filter((_, i) => i !== idx))}
-                    className="inline-flex h-10 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl text-zinc-500 transition-colors hover:bg-rose-500/10 hover:text-rose-300"
-                  >
-                    <Trash className="h-4 w-4" weight="duotone" />
-                  </button>
-                )}
               </div>
             ))}
 
             {splits.length < 10 && (
               <button
                 type="button"
-                onClick={() => setSplits([...splits, { recipient: "", percent: "0" }])}
+                onClick={() => setSplits([...splits, { role: "", recipient: "", percent: "0" }])}
                 className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-zinc-400 transition-colors hover:text-teal-300"
               >
                 <Plus className="h-3.5 w-3.5" weight="bold" />
@@ -346,11 +437,13 @@ export function DeployStudio({
         <div className="flex flex-col justify-center lg:col-span-7">
           <WeirDiagram
             amountStroops={previewStroops}
+            tokenSymbol={tokenSymbol}
             isOpenAmount={isOpenAmount}
             splits={splits.map((s, idx) => ({
               recipient: s.recipient,
               bps: parsedBps[idx],
             }))}
+            recipientRoles={splits.map((s) => s.role)}
             showQrToggle={false}
           />
         </div>

@@ -17,8 +17,45 @@ export const CONFIG = {
   nativeXlmSacId:
     import.meta.env.VITE_NATIVE_XLM_SAC_ID ||
     "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  testnetUsdcIssuer:
+    "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  testnetUsdcSacId:
+    "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
   defaultOpenInvoiceId: 1003n,
 } as const;
+
+export interface TokenInfo {
+  symbol: string;
+  contractId: string;
+  decimals: number;
+  issuer?: string;
+}
+
+export const KNOWN_TOKENS: TokenInfo[] = [
+  {
+    symbol: "XLM",
+    contractId: CONFIG.nativeXlmSacId,
+    decimals: 7,
+  },
+  {
+    symbol: "USDC",
+    contractId: CONFIG.testnetUsdcSacId,
+    decimals: 7,
+    issuer: CONFIG.testnetUsdcIssuer,
+  },
+];
+
+export const DEMO_RECIPIENT_ROLES = [
+  "Lead Studio",
+  "Tax Reserve",
+  "Collaborator",
+];
+
+export function getTokenInfo(contractId: string): TokenInfo {
+  const match = KNOWN_TOKENS.find((t) => t.contractId === contractId);
+  if (match) return match;
+  return { symbol: "TOKEN", contractId, decimals: 7 };
+}
 
 export const EXPLORER_TX_URL = (hash: string) =>
   `https://stellar.expert/explorer/testnet/tx/${encodeURIComponent(hash)}`;
@@ -45,11 +82,14 @@ export function stroopsToXlm(stroops: bigint | number | string): string {
 export function xlmToStroops(xlmInput: string): bigint {
   const trimmed = xlmInput.trim();
   if (!trimmed || !/^\d+(\.\d{1,7})?$/.test(trimmed)) {
-    throw new Error("Enter a valid XLM amount (up to 7 decimal places).");
+    throw new Error("Enter a valid amount (up to 7 decimal places).");
   }
   const [whole, frac = ""] = trimmed.split(".");
   return BigInt(whole) * STROOPS_PER_XLM + BigInt(frac.padEnd(7, "0"));
 }
+
+export const formatTokenAmount = stroopsToXlm;
+export const parseTokenAmount = xlmToStroops;
 
 export function shortAddr(addr: string, head = 6, tail = 5): string {
   if (!addr || addr.length <= head + tail + 2) return addr;

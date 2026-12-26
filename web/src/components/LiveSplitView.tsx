@@ -1,26 +1,33 @@
-import { useEffect, useRef, useState } from "react";
-import { Keypair } from "@stellar/stellar-sdk";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowRight,
+  Broadcast,
   CaretDown,
   Check,
   CheckCircle,
   CopySimple,
+  Eye,
   Lightning,
   PaperPlaneTilt,
   ShareNetwork,
+  Wallet,
 } from "@phosphor-icons/react";
 import {
-  CONFIG,
   EXPLORER_CONTRACT_URL,
   EXPLORER_TX_URL,
-  stroopsToXlm,
-  xlmToStroops,
+  formatTokenAmount,
+  getTokenInfo,
+  parseTokenAmount,
+  shortAddr,
+  splitShareStroops,
 } from "../lib/config";
 import {
   type InvoiceRecord,
+  type MuxedDepositEvent,
   type PaymentResult,
+  type WalletSigner,
+  fetchRecipientBalances,
   payInvoiceFlowA,
   sendDirectDepositFlowB,
 } from "../lib/stellar";
@@ -31,10 +38,16 @@ interface LiveSplitViewProps {
   splitterId: string;
   invoices: InvoiceRecord[];
   activeInvoice: InvoiceRecord | null;
-  payerKeypair: Keypair;
+  payerSigner: WalletSigner;
+  signerMode: "freighter" | "demo";
+  deposits: MuxedDepositEvent[];
+  isClientMode: boolean;
+  recipientRoles?: string[];
   loadingState: boolean;
   onSelectInvoice: (id: bigint) => void;
   onGoToInvoices: () => void;
+  onToggleClientMode?: () => void;
+  onConnectFreighter: () => Promise<void>;
   onPaymentComplete: () => Promise<void>;
   onEnsurePayerFunded: () => Promise<void>;
 }
@@ -43,16 +56,23 @@ interface ReceiptState extends PaymentResult {
   flow: "A" | "B";
   amountStroops: bigint;
   invoiceId: bigint;
+  tokenSymbol: string;
 }
 
 export function LiveSplitView({
   splitterId,
   invoices,
   activeInvoice,
-  payerKeypair,
+  payerSigner,
+  signerMode,
+  deposits,
+  isClientMode,
+  recipientRoles,
   loadingState,
   onSelectInvoice,
   onGoToInvoices,
+  onToggleClientMode,
+  onConnectFreighter,
   onPaymentComplete,
   onEnsurePayerFunded,
 }: LiveSplitViewProps) {
@@ -63,7 +83,12 @@ export function LiveSplitView({
   const [receipt, setReceipt] = useState<ReceiptState | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [recipientBalances, setRecipientBalances] = useState<Record<string, bigint | null>>({});
+  const [deltaStroops, setDeltaStroops] = useState<bigint[] | null>(null);
   const switcherRef = useRef<HTMLDivElement>(null);
+  const deltaTimerRef = useRef<number | null>(null);
+
+  const tokenInfo = activeInvoice ? getTokenInfo(activeInvoice.token) : getTokenInfo("");
 
   useEffect(() => {
     if (!switcherOpen) return;
@@ -83,6 +108,28 @@ export function LiveSplitView({
     };
   }, [switcherOpen]);
 
+  const loadRecipientBalances = useCallback(async () => {
+    if (!activeInvoice) {
+      setRecipientBalances({});
+      return;
+    }
+    const bals = await fetchRecipientBalances(
+      activeInvoice.token,
+      activeInvoice.splits.map((s) => s.recipient)
+    );
+    setRecipientBalances(bals);
+  }, [activeInvoice]);
+
+  useEffect(() => {
+    void loadRecipientBalances();
+  }, [loadRecipientBalances]);
+
+  useEffect(() => {
+    return () => {
+      if (deltaTimerRef.current !== null) window.clearTimeout(deltaTimerRef.current);
+    };
+  }, []);
+
   const copy = async (key: string, text: string) => {
     await navigator.clipboard.writeText(text);
     setCopiedKey(key);
@@ -92,7 +139,7 @@ export function LiveSplitView({
   let activeAmountStroops = activeInvoice?.amount ?? 0n;
   if (activeInvoice && activeInvoice.amount === 0n) {
     try {
-      activeAmountStroops = xlmToStroops(openAmountInput);
+      activeAmountStroops = parseTokenAmount(openAmountInput);
     } catch {
       activeAmountStroops = 0n;
     }
@@ -103,36 +150,50 @@ export function LiveSplitView({
     setErrorMsg(null);
     setReceipt(null);
     if (activeAmountStroops <= 0n) {
-      setErrorMsg("Enter an amount greater than 0 XLM.");
+      setErrorMsg(`Enter an amount greater than 0 ${tokenInfo.symbol}.`);
       return;
     }
     setBusyFlow(flow);
     try {
-      setBusyStep("Funding testnet payer…");
-      await onEnsurePayerFunded();
-      setBusyStep(flow === "A" ? "Splitting on Stellar…" : "Sending to W……");
+      if (signerMode === "demo") {
+        setBusyStep("Funding demo payer…");
+        await onEnsurePayerFunded();
+      } else {
+        setBusyStep("Confirm in Freighter…");
+      }
       const result =
         flow === "A"
           ? await payInvoiceFlowA(
-              payerKeypair,
+              payerSigner,
               splitterId,
               activeInvoice.id,
               activeInvoice.token,
               activeAmountStroops
             )
           : await sendDirectDepositFlowB(
-              payerKeypair,
+              payerSigner,
               splitterId,
               activeInvoice.id,
+              activeInvoice.token,
               activeAmountStroops
             );
+
       setReceipt({
         ...result,
         flow,
         amountStroops: activeAmountStroops,
         invoiceId: activeInvoice.id,
+        tokenSymbol: tokenInfo.symbol,
       });
-      await onPaymentComplete();
+
+      if (flow === "A") {
+        const shares = splitShareStroops(activeAmountStroops, activeInvoice.splits);
+        setDeltaStroops(shares);
+        if (deltaTimerRef.current !== null) window.clearTimeout(deltaTimerRef.current);
+        deltaTimerRef.current = window.setTimeout(() => setDeltaStroops(null), 8_000);
+      }
+
+      await Promise.all([onPaymentComplete(), loadRecipientBalances()]);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -141,30 +202,53 @@ export function LiveSplitView({
     }
   };
 
-  const shareUrl = activeInvoice
-    ? `${window.location.origin}/?splitter=${encodeURIComponent(splitterId)}&invoice=${encodeURIComponent(String(activeInvoice.id))}`
-    : window.location.origin;
+  const shareUrl = (() => {
+    if (!activeInvoice) return window.location.origin;
+    const url = new URL(window.location.origin);
+    url.searchParams.set("splitter", splitterId);
+    url.searchParams.set("invoice", String(activeInvoice.id));
+    url.searchParams.set("mode", "pay");
+    if (recipientRoles && recipientRoles.some((r) => r.trim().length > 0)) {
+      url.searchParams.set(
+        "roles",
+        recipientRoles.map((r) => r.trim()).join(",")
+      );
+    }
+    return url.toString();
+  })();
 
   const cliCommand = activeInvoice
-    ? `stellar contract invoke --id ${CONFIG.nativeXlmSacId} --source-account <KEY> --network testnet -- transfer --from <G_ADDR> --to ${activeInvoice.muxedAddress} --amount ${activeAmountStroops > 0n ? String(activeAmountStroops) : "50000000"}`
+    ? `stellar contract invoke --id ${activeInvoice.token} --source-account <KEY> --network testnet -- transfer --from <G_ADDR> --to ${activeInvoice.muxedAddress} --amount ${activeAmountStroops > 0n ? String(activeAmountStroops) : "50000000"}`
     : "";
 
-  return (
-    <div className="mx-auto max-w-4xl space-y-8">
-      <section className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-2">
-          <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-            One link. Instant splits.
-          </h1>
-          <p className="text-sm text-zinc-400">
-            Memo-free <span className="font-mono text-teal-300">W…</span> addresses on Stellar Protocol 30.
-          </p>
-        </div>
+  const recentEvents = (() => {
+    if (!activeInvoice) return deposits.slice(0, 5);
+    const matching = deposits.filter((ev) => ev.muxedId === String(activeInvoice.id));
+    const others = deposits.filter((ev) => ev.muxedId !== String(activeInvoice.id));
+    return [...matching, ...others].slice(0, 5);
+  })();
 
-        <div className="flex flex-wrap items-center gap-2">
+  return (
+    <div className="mx-auto max-w-4xl space-y-7">
+      {isClientMode ? (
+        <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="font-mono text-xs text-zinc-400">
+                Invoice {activeInvoice ? `#${String(activeInvoice.id)}` : ""}
+              </span>
+              {activeInvoice && <StatusDot status={activeInvoice.status} />}
+            </div>
+            <h1 className="text-3xl font-semibold tracking-tight text-white">
+              {activeInvoice?.memoLabel || "Hosted Invoice"}
+            </h1>
+            <p className="text-sm text-zinc-400">
+              Non-custodial payment link. Funds route directly to recipients on settlement.
+            </p>
+          </div>
           <Tooltip
             align="right"
-            content="View this MerchantSplitter contract on Stellar Expert."
+            content="Verify this MerchantSplitter contract on Stellar Expert."
           >
             <AddressChip
               value={splitterId}
@@ -173,22 +257,58 @@ export function LiveSplitView({
               tail={5}
             />
           </Tooltip>
-          {activeInvoice && (
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => copy("share", shareUrl)}
+        </section>
+      ) : (
+        <section className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-2">
+            <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+              One link. Instant splits.
+            </h1>
+            <p className="text-sm text-zinc-400">
+              Send clients one memo-free <span className="font-mono text-teal-300">W…</span> link. Payments split straight to every wallet.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Tooltip
+              align="right"
+              content="View this MerchantSplitter contract on Stellar Expert."
             >
-              {copiedKey === "share" ? (
-                <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />
-              ) : (
-                <ShareNetwork className="h-3.5 w-3.5" weight="duotone" />
-              )}
-              {copiedKey === "share" ? "Copied" : "Share link"}
-            </Button>
-          )}
-        </div>
-      </section>
+              <AddressChip
+                value={splitterId}
+                href={EXPLORER_CONTRACT_URL(splitterId)}
+                head={6}
+                tail={5}
+              />
+            </Tooltip>
+            {activeInvoice && onToggleClientMode && (
+              <Tooltip
+                align="right"
+                content="Preview the clean payment page your client sees."
+              >
+                <Button size="sm" variant="ghost" onClick={onToggleClientMode}>
+                  <Eye className="h-3.5 w-3.5" weight="duotone" />
+                  Client view
+                </Button>
+              </Tooltip>
+            )}
+            {activeInvoice && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => copy("share", shareUrl)}
+              >
+                {copiedKey === "share" ? (
+                  <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />
+                ) : (
+                  <ShareNetwork className="h-3.5 w-3.5" weight="duotone" />
+                )}
+                {copiedKey === "share" ? "Copied link" : "Share link"}
+              </Button>
+            )}
+          </div>
+        </section>
+      )}
 
       {!activeInvoice ? (
         <div className="rounded-2xl bg-surface p-10 text-center text-sm text-zinc-400 ring-1 ring-white/[0.06]">
@@ -197,7 +317,7 @@ export function LiveSplitView({
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            {invoices.length > 1 ? (
+            {!isClientMode && invoices.length > 1 ? (
               <div ref={switcherRef} className="relative">
                 <button
                   type="button"
@@ -229,10 +349,11 @@ export function LiveSplitView({
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 4, scale: 0.98 }}
                       transition={{ duration: 0.12 }}
-                      className="absolute left-0 top-full z-40 mt-2 max-h-64 w-72 overflow-y-auto rounded-2xl bg-raised p-1.5 shadow-2xl shadow-black/70 ring-1 ring-white/[0.09]"
+                      className="absolute left-0 top-full z-40 mt-2 max-h-64 w-80 overflow-y-auto rounded-2xl bg-raised p-1.5 shadow-2xl shadow-black/70 ring-1 ring-white/[0.09]"
                     >
                       {invoices.map((inv) => {
                         const active = activeInvoice.id === inv.id;
+                        const invToken = getTokenInfo(inv.token).symbol;
                         const dotClass =
                           inv.status === "Paid"
                             ? "bg-teal-400"
@@ -248,6 +369,7 @@ export function LiveSplitView({
                             onClick={() => {
                               setReceipt(null);
                               setErrorMsg(null);
+                              setDeltaStroops(null);
                               onSelectInvoice(inv.id);
                               setSwitcherOpen(false);
                             }}
@@ -266,7 +388,9 @@ export function LiveSplitView({
                             </span>
                             <span className="flex shrink-0 items-center gap-1.5">
                               <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
-                                {inv.amount > 0n ? `${stroopsToXlm(inv.amount)} XLM` : "Open"}
+                                {inv.amount > 0n
+                                  ? `${formatTokenAmount(inv.amount)} ${invToken}`
+                                  : `Open · ${invToken}`}
                               </span>
                               {active && (
                                 <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />
@@ -282,28 +406,40 @@ export function LiveSplitView({
             ) : (
               <div className="flex items-center gap-3">
                 <span className="text-sm font-medium text-zinc-200">
-                  {activeInvoice.memoLabel}
+                  {isClientMode ? "Live payment split" : activeInvoice.memoLabel}
                 </span>
-                <StatusDot status={activeInvoice.status} />
+                {!isClientMode && <StatusDot status={activeInvoice.status} />}
               </div>
             )}
-            <span className="font-mono text-xs text-zinc-500 tabular-nums">
-              {activeInvoice.paymentCount > 0
-                ? `${stroopsToXlm(activeInvoice.totalPaid)} XLM routed`
-                : activeInvoice.amount === 0n
-                ? "Open amount"
-                : `${stroopsToXlm(activeInvoice.amount)} XLM fixed`}
-            </span>
+            <div className="flex items-center gap-3 text-xs text-zinc-500">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 py-0.5 text-[11px] text-zinc-400">
+                <Wallet className="h-3 w-3 text-teal-400" weight="duotone" />
+                {signerMode === "freighter"
+                  ? `Freighter ${shortAddr(payerSigner.publicKey, 4, 4)}`
+                  : "Demo Payer"}
+              </span>
+              <span className="font-mono tabular-nums">
+                {activeInvoice.paymentCount > 0
+                  ? `${formatTokenAmount(activeInvoice.totalPaid)} ${tokenInfo.symbol} routed`
+                  : activeInvoice.amount === 0n
+                  ? "Open amount"
+                  : `${formatTokenAmount(activeInvoice.amount)} ${tokenInfo.symbol} fixed`}
+              </span>
+            </div>
           </div>
 
           <WeirDiagram
             muxedAddress={activeInvoice.muxedAddress}
             invoiceId={activeInvoice.id}
             amountStroops={activeAmountStroops}
+            tokenSymbol={tokenInfo.symbol}
             isOpenAmount={activeInvoice.amount === 0n && activeInvoice.status === "Open"}
             amountInput={openAmountInput}
             onAmountChange={setOpenAmountInput}
             splits={activeInvoice.splits}
+            recipientRoles={recipientRoles}
+            recipientBalances={recipientBalances}
+            deltaStroops={deltaStroops}
             pulsing={busyFlow !== null}
             settled={activeInvoice.status === "Paid" || receipt !== null}
           />
@@ -321,7 +457,7 @@ export function LiveSplitView({
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <Tooltip
                 align="left"
-                content="Flow A (1 tx): pays W… and splits XLM straight to all recipients. 0 held."
+                content="Flow A (1 tx): pays W… and splits straight to all recipients. Contract holds 0."
                 className="flex-1"
               >
                 <Button
@@ -335,12 +471,12 @@ export function LiveSplitView({
                   <Lightning className="h-4 w-4" weight="duotone" />
                   {busyFlow === "A"
                     ? busyStep
-                    : `Split ${activeAmountStroops > 0n ? stroopsToXlm(activeAmountStroops) : "0"} XLM Live`}
+                    : `Pay & Split ${activeAmountStroops > 0n ? formatTokenAmount(activeAmountStroops) : "0"} ${tokenInfo.symbol}`}
                 </Button>
               </Tooltip>
               <Tooltip
                 align="center"
-                content="Flow B: simulates a memo-free wallet transfer to W…. Owner settles in Invoices."
+                content="Flow B: sends directly to the W… address without a memo. Merchant settles in Dashboard."
                 className="sm:w-52"
               >
                 <Button
@@ -355,28 +491,30 @@ export function LiveSplitView({
                   {busyFlow === "B" ? busyStep : "Send Raw W…"}
                 </Button>
               </Tooltip>
-              <Tooltip
-                align="right"
-                content="Copy a stellar-cli command to send this raw W… transfer from your terminal."
-              >
-                <Button
-                  variant="ghost"
-                  size="lg"
-                  onClick={() => copy("cli", cliCommand)}
+              {!isClientMode && (
+                <Tooltip
+                  align="right"
+                  content="Copy a stellar-cli command to send this raw W… transfer from your terminal."
                 >
-                  {copiedKey === "cli" ? (
-                    <Check className="h-4 w-4 text-teal-400" weight="bold" />
-                  ) : (
-                    <CopySimple className="h-4 w-4" />
-                  )}
-                  {copiedKey === "cli" ? "Copied" : "CLI"}
-                </Button>
-              </Tooltip>
+                  <Button
+                    variant="ghost"
+                    size="lg"
+                    onClick={() => copy("cli", cliCommand)}
+                  >
+                    {copiedKey === "cli" ? (
+                      <Check className="h-4 w-4 text-teal-400" weight="bold" />
+                    ) : (
+                      <CopySimple className="h-4 w-4" />
+                    )}
+                    {copiedKey === "cli" ? "Copied" : "CLI"}
+                  </Button>
+                </Tooltip>
+              )}
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface px-4 py-3 text-xs text-zinc-400 ring-1 ring-white/[0.06]">
               <span>Fixed invoice already {activeInvoice.status.toLowerCase()}.</span>
-              {invoices.some((i) => i.status === "Open") && (
+              {!isClientMode && invoices.some((i) => i.status === "Open") && (
                 <button
                   type="button"
                   onClick={() => {
@@ -389,6 +527,19 @@ export function LiveSplitView({
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               )}
+            </div>
+          )}
+
+          {isClientMode && signerMode === "demo" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/[0.03] px-4 py-2.5 text-xs text-zinc-400 ring-1 ring-white/[0.06]">
+              <span>Using auto-funded Testnet demo payer.</span>
+              <button
+                type="button"
+                onClick={() => void onConnectFreighter()}
+                className="cursor-pointer font-medium text-teal-300 transition-colors hover:text-teal-200"
+              >
+                Pay with Freighter instead
+              </button>
             </div>
           )}
 
@@ -406,8 +557,8 @@ export function LiveSplitView({
                   <div className="leading-tight">
                     <div className="text-sm font-medium text-teal-100">
                       {receipt.flow === "A"
-                        ? `${stroopsToXlm(receipt.amountStroops)} XLM split on Testnet`
-                        : `${stroopsToXlm(receipt.amountStroops)} XLM deposited to W…`}
+                        ? `${formatTokenAmount(receipt.amountStroops)} ${receipt.tokenSymbol} split live on Testnet`
+                        : `${formatTokenAmount(receipt.amountStroops)} ${receipt.tokenSymbol} deposited to W…`}
                     </div>
                     <div className="mt-0.5 font-mono text-[11px] text-teal-300/80 tabular-nums">
                       Ledger {receipt.ledger} · to_muxed_id {String(receipt.invoiceId)}
@@ -421,7 +572,7 @@ export function LiveSplitView({
                     head={6}
                     tail={5}
                   />
-                  {receipt.flow === "B" && (
+                  {receipt.flow === "B" && !isClientMode && (
                     <Button size="sm" variant="primary" onClick={onGoToInvoices}>
                       Reconcile
                       <ArrowRight className="h-3.5 w-3.5" weight="bold" />
@@ -431,6 +582,66 @@ export function LiveSplitView({
               </motion.div>
             )}
           </AnimatePresence>
+
+          <section className="rounded-2xl bg-surface p-4 ring-1 ring-white/[0.06] sm:p-5">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
+                <Broadcast className="h-4 w-4 text-teal-400" weight="duotone" />
+                <span>Recent on-chain activity</span>
+              </div>
+              {!isClientMode && (
+                <button
+                  type="button"
+                  onClick={onGoToInvoices}
+                  className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-zinc-400 transition-colors hover:text-teal-300"
+                >
+                  Full ledger
+                  <ArrowRight className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+
+            {recentEvents.length === 0 ? (
+              <p className="py-2 text-xs text-zinc-500">
+                No on-chain transfers in the last 9,500 ledgers — trigger one above to watch it land live.
+              </p>
+            ) : (
+              <ul className="divide-y divide-white/[0.05]">
+                {recentEvents.map((ev) => {
+                  const evSymbol = getTokenInfo(ev.tokenId).symbol;
+                  return (
+                    <li
+                      key={ev.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="rounded-md bg-white/[0.05] px-1.5 py-0.5 font-mono text-[11px] font-medium text-teal-300 tabular-nums">
+                          #{ev.muxedId}
+                        </span>
+                        <span className="truncate font-mono text-zinc-400">
+                          {shortAddr(ev.from, 5, 4)}
+                        </span>
+                        <span className="hidden font-mono text-[11px] text-zinc-600 tabular-nums sm:inline">
+                          Ledger {ev.ledger}
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2.5">
+                        <span className="font-mono font-medium text-emerald-300 tabular-nums">
+                          +{formatTokenAmount(ev.amountStroops)} {evSymbol}
+                        </span>
+                        <AddressChip
+                          value={ev.txHash}
+                          href={EXPLORER_TX_URL(ev.txHash)}
+                          head={5}
+                          tail={4}
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         </div>
       )}
     </div>

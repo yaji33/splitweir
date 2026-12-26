@@ -35,15 +35,33 @@ export interface InvoiceRecord {
   muxedAddress: string;
 }
 
+export interface WalletSigner {
+  publicKey: string;
+  signXdr: (xdr: string, networkPassphrase: string) => Promise<string>;
+}
+
+export function keypairSigner(kp: Keypair): WalletSigner {
+  return {
+    publicKey: kp.publicKey(),
+    signXdr: async (txXdr: string, networkPassphrase: string) => {
+      const tx = TransactionBuilder.fromXDR(txXdr, networkPassphrase);
+      tx.sign(kp);
+      return tx.toXDR();
+    },
+  };
+}
+
 export interface SplitterState {
   contractId: string;
   owner: string;
   balanceStroops: bigint;
+  tokenBalances: Record<string, bigint>;
   invoices: InvoiceRecord[];
 }
 
 export interface MuxedDepositEvent {
   id: string;
+  tokenId: string;
   txHash: string;
   ledger: number;
   createdAt: string;
@@ -193,22 +211,55 @@ function parseInvoice(splitterId: string, raw: Record<string, unknown>): Invoice
   };
 }
 
+export async function fetchTokenBalance(
+  tokenId: string,
+  accountOrContractId: string
+): Promise<bigint | null> {
+  try {
+    const raw = await simulateReadOnly(tokenId, "balance", [
+      new Address(accountOrContractId).toScVal(),
+    ]);
+    return BigInt((raw as string | number | bigint) ?? 0);
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchRecipientBalances(
+  tokenId: string,
+  recipients: string[]
+): Promise<Record<string, bigint | null>> {
+  const unique = Array.from(new Set(recipients.filter((r) => r.startsWith("G"))));
+  const entries = await Promise.all(
+    unique.map(async (addr) => [addr, await fetchTokenBalance(tokenId, addr)] as const)
+  );
+  return Object.fromEntries(entries);
+}
+
 export async function fetchContractNativeBalance(
   contractId: string
 ): Promise<bigint> {
-  const raw = await simulateReadOnly(CONFIG.nativeXlmSacId, "balance", [
-    new Address(contractId).toScVal(),
-  ]);
-  return BigInt((raw as string | number | bigint) ?? 0);
+  const bal = await fetchTokenBalance(CONFIG.nativeXlmSacId, contractId);
+  return bal ?? 0n;
+}
+
+export async function fetchContractTokenBalances(
+  contractId: string,
+  tokenIds: string[]
+): Promise<Record<string, bigint>> {
+  const unique = Array.from(new Set(tokenIds));
+  const entries = await Promise.all(
+    unique.map(async (id) => [id, (await fetchTokenBalance(id, contractId)) ?? 0n] as const)
+  );
+  return Object.fromEntries(entries);
 }
 
 export async function fetchSplitterState(
   splitterId: string
 ): Promise<SplitterState> {
-  const [ownerRaw, idsRaw, balanceStroops] = await Promise.all([
+  const [ownerRaw, idsRaw] = await Promise.all([
     simulateReadOnly(splitterId, "owner", []),
     simulateReadOnly(splitterId, "list_invoice_ids", []),
-    fetchContractNativeBalance(splitterId),
   ]);
 
   const ids = Array.isArray(idsRaw)
@@ -228,28 +279,33 @@ export async function fetchSplitterState(
 
   invoices.sort((a, b) => (a.id > b.id ? -1 : a.id < b.id ? 1 : 0));
 
+  const tokenIds = [CONFIG.nativeXlmSacId, ...invoices.map((i) => i.token)];
+  const tokenBalances = await fetchContractTokenBalances(splitterId, tokenIds);
+
   return {
     contractId: splitterId,
     owner: String(ownerRaw),
-    balanceStroops,
+    balanceStroops: tokenBalances[CONFIG.nativeXlmSacId] ?? 0n,
+    tokenBalances,
     invoices,
   };
 }
 
 async function submitAndWait(
-  signer: Keypair,
+  signer: WalletSigner,
   buildTx: (account: Awaited<ReturnType<rpc.Server["getAccount"]>>) => TransactionBuilder
 ): Promise<{
   txHash: string;
   ledger: number;
   returnValue: xdr.ScVal | undefined;
 }> {
-  const account = await server.getAccount(signer.publicKey());
+  const account = await server.getAccount(signer.publicKey);
   const built = buildTx(account).setTimeout(60).build();
   const prepared = await server.prepareTransaction(built);
-  prepared.sign(signer);
+  const signedXdr = await signer.signXdr(prepared.toXDR(), CONFIG.networkPassphrase);
+  const signedTx = TransactionBuilder.fromXDR(signedXdr, CONFIG.networkPassphrase);
 
-  const sendRes = await server.sendTransaction(prepared);
+  const sendRes = await server.sendTransaction(signedTx);
   if (sendRes.status === "ERROR") {
     throw new Error(
       `Transaction rejected on submission: ${JSON.stringify(sendRes.errorResult ?? "unknown error")}`
@@ -299,20 +355,20 @@ function encodeSplitsScVal(splits: SplitRule[]): xdr.ScVal {
 }
 
 export async function deployMerchantSplitter(
-  ownerKeypair: Keypair
+  ownerSigner: WalletSigner
 ): Promise<{ contractId: string; txHash: string }> {
   const salt = new Uint8Array(32);
   crypto.getRandomValues(salt);
   const factory = new Contract(CONFIG.factoryContractId);
 
-  const res = await submitAndWait(ownerKeypair, (account) =>
+  const res = await submitAndWait(ownerSigner, (account) =>
     new TransactionBuilder(account, {
       fee: BASE_FEE,
       networkPassphrase: CONFIG.networkPassphrase,
     }).addOperation(
       factory.call(
         "deploy_merchant",
-        new Address(ownerKeypair.publicKey()).toScVal(),
+        new Address(ownerSigner.publicKey).toScVal(),
         xdr.ScVal.scvBytes(salt)
       )
     )
@@ -326,13 +382,13 @@ export async function deployMerchantSplitter(
 }
 
 export async function createInvoice(
-  ownerKeypair: Keypair,
+  ownerSigner: WalletSigner,
   splitterId: string,
   input: CreateInvoiceInput
 ): Promise<{ txHash: string; muxedAddress: string }> {
   const splitter = new Contract(splitterId);
 
-  const res = await submitAndWait(ownerKeypair, (account) =>
+  const res = await submitAndWait(ownerSigner, (account) =>
     new TransactionBuilder(account, {
       fee: BASE_FEE,
       networkPassphrase: CONFIG.networkPassphrase,
@@ -357,12 +413,12 @@ export async function createInvoice(
 }
 
 export async function cancelInvoice(
-  ownerKeypair: Keypair,
+  ownerSigner: WalletSigner,
   splitterId: string,
   invoiceId: bigint
 ): Promise<{ txHash: string }> {
   const splitter = new Contract(splitterId);
-  const res = await submitAndWait(ownerKeypair, (account) =>
+  const res = await submitAndWait(ownerSigner, (account) =>
     new TransactionBuilder(account, {
       fee: BASE_FEE,
       networkPassphrase: CONFIG.networkPassphrase,
@@ -374,7 +430,7 @@ export async function cancelInvoice(
 }
 
 export async function payInvoiceFlowA(
-  payerKeypair: Keypair,
+  payerSigner: WalletSigner,
   splitterId: string,
   invoiceId: bigint,
   tokenId: string,
@@ -383,14 +439,14 @@ export async function payInvoiceFlowA(
   const muxedAddress = encodeInvoiceAddress(splitterId, invoiceId);
   const splitter = new Contract(splitterId);
 
-  const res = await submitAndWait(payerKeypair, (account) =>
+  const res = await submitAndWait(payerSigner, (account) =>
     new TransactionBuilder(account, {
       fee: BASE_FEE,
       networkPassphrase: CONFIG.networkPassphrase,
     }).addOperation(
       splitter.call(
         "pay_invoice",
-        new Address(payerKeypair.publicKey()).toScVal(),
+        new Address(payerSigner.publicKey).toScVal(),
         new Address(muxedAddress).toScVal(),
         new Address(tokenId).toScVal(),
         nativeToScVal(amountStroops, { type: "i128" })
@@ -406,19 +462,39 @@ export async function payInvoiceFlowA(
 }
 
 export async function sendDirectDepositFlowB(
-  payerKeypair: Keypair,
+  payerSigner: WalletSigner,
   splitterId: string,
   invoiceId: bigint,
+  tokenId: string,
   amountStroops: bigint
 ): Promise<PaymentResult> {
   const muxedAddress = encodeInvoiceAddress(splitterId, invoiceId);
 
-  const res = await submitAndWait(payerKeypair, (account) =>
-    new TransactionBuilder(account, {
+  const res = await submitAndWait(payerSigner, (account) => {
+    const builder = new TransactionBuilder(account, {
       fee: BASE_FEE,
       networkPassphrase: CONFIG.networkPassphrase,
-    }).addSacTransferOperation(muxedAddress, Asset.native(), amountStroops)
-  );
+    });
+    if (tokenId === CONFIG.nativeXlmSacId) {
+      return builder.addSacTransferOperation(muxedAddress, Asset.native(), amountStroops);
+    }
+    if (tokenId === CONFIG.testnetUsdcSacId) {
+      return builder.addSacTransferOperation(
+        muxedAddress,
+        new Asset("USDC", CONFIG.testnetUsdcIssuer),
+        amountStroops
+      );
+    }
+    const tokenContract = new Contract(tokenId);
+    return builder.addOperation(
+      tokenContract.call(
+        "transfer",
+        new Address(payerSigner.publicKey).toScVal(),
+        new Address(muxedAddress).toScVal(),
+        nativeToScVal(amountStroops, { type: "i128" })
+      )
+    );
+  });
 
   return {
     txHash: res.txHash,
@@ -428,14 +504,14 @@ export async function sendDirectDepositFlowB(
 }
 
 export async function settleDepositFlowB(
-  ownerKeypair: Keypair,
+  ownerSigner: WalletSigner,
   splitterId: string,
   invoiceId: bigint,
   amountStroops: bigint
 ): Promise<{ txHash: string }> {
   const splitter = new Contract(splitterId);
 
-  const res = await submitAndWait(ownerKeypair, (account) =>
+  const res = await submitAndWait(ownerSigner, (account) =>
     new TransactionBuilder(account, {
       fee: BASE_FEE,
       networkPassphrase: CONFIG.networkPassphrase,
@@ -452,7 +528,7 @@ export async function settleDepositFlowB(
 }
 
 export async function sweepUnassigned(
-  ownerKeypair: Keypair,
+  ownerSigner: WalletSigner,
   splitterId: string,
   tokenId: string,
   recipient: string,
@@ -460,7 +536,7 @@ export async function sweepUnassigned(
 ): Promise<{ txHash: string }> {
   const splitter = new Contract(splitterId);
 
-  const res = await submitAndWait(ownerKeypair, (account) =>
+  const res = await submitAndWait(ownerSigner, (account) =>
     new TransactionBuilder(account, {
       fee: BASE_FEE,
       networkPassphrase: CONFIG.networkPassphrase,
@@ -479,10 +555,15 @@ export async function sweepUnassigned(
 
 export async function fetchMuxedDepositEvents(
   splitterId: string,
-  tokenId: string,
+  tokenIds: string | string[],
   // Public Soroban Testnet RPC caps single getEvents scans at ~10,000 ledgers; larger spans silently return empty.
   lookbackLedgers = 9_500
 ): Promise<MuxedDepositEvent[]> {
+  const uniqueTokens = Array.from(
+    new Set(Array.isArray(tokenIds) ? tokenIds : [tokenIds])
+  );
+  if (uniqueTokens.length === 0) return [];
+
   const latest = await server.getLatestLedger();
   const startLedger = Math.max(1, latest.sequence - lookbackLedgers);
 
@@ -491,7 +572,7 @@ export async function fetchMuxedDepositEvents(
     filters: [
       {
         type: "contract",
-        contractIds: [tokenId],
+        contractIds: uniqueTokens,
         topics: [
           [
             xdr.ScVal.scvSymbol("transfer").toXDR("base64"),
@@ -528,6 +609,7 @@ export async function fetchMuxedDepositEvents(
 
       deposits.push({
         id: ev.id,
+        tokenId: ev.contractId?.contractId() ?? uniqueTokens[0],
         txHash: ev.txHash,
         ledger: ev.ledger,
         createdAt: ev.ledgerClosedAt,

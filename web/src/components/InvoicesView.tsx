@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { Keypair } from "@stellar/stellar-sdk";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowRight,
   ArrowsClockwise,
   Broadcast,
   Broom,
+  Plus,
   QrCode,
+  RocketLaunch,
 } from "@phosphor-icons/react";
 import { QRCodeSVG } from "qrcode.react";
 import {
@@ -15,14 +16,16 @@ import {
   EXPLORER_CONTRACT_URL,
   EXPLORER_TX_URL,
   bpsToPercent,
+  formatTokenAmount,
+  getTokenInfo,
+  parseTokenAmount,
   shortAddr,
-  stroopsToXlm,
-  xlmToStroops,
 } from "../lib/config";
 import {
   type InvoiceRecord,
   type MuxedDepositEvent,
   type SplitterState,
+  type WalletSigner,
   cancelInvoice,
   isValidPublicKey,
   settleDepositFlowB,
@@ -34,13 +37,16 @@ import { AddressChip, Button, INPUT_CLASSES, StatusDot, Tooltip } from "./ui/Pri
 interface InvoicesViewProps {
   splitterState: SplitterState | null;
   activeSplitterId: string;
-  merchantKeypair: Keypair;
+  merchantSigner: WalletSigner;
+  signerMode: "freighter" | "demo";
   deposits: MuxedDepositEvent[];
   eventsError: string | null;
   loadingState: boolean;
   loadingEvents: boolean;
   onOpenInvoice: (invoiceId: bigint) => void;
   onSelectSplitter: (id: string) => void;
+  onCreateNew: () => void;
+  onDeployOwn: () => void;
   onRefresh: () => Promise<void>;
   onRefreshEvents: () => Promise<void>;
   onEnsureMerchantFunded: () => Promise<void>;
@@ -49,33 +55,68 @@ interface InvoicesViewProps {
 export function InvoicesView({
   splitterState,
   activeSplitterId,
-  merchantKeypair,
+  merchantSigner,
+  signerMode,
   deposits,
   eventsError,
   loadingState,
   loadingEvents,
   onOpenInvoice,
   onSelectSplitter,
+  onCreateNew,
+  onDeployOwn,
   onRefresh,
   onRefreshEvents,
   onEnsureMerchantFunded,
 }: InvoicesViewProps) {
-  const isOwner = splitterState?.owner === merchantKeypair.publicKey();
+  const isOwner = splitterState?.owner === merchantSigner.publicKey;
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; txHash?: string; error?: boolean } | null>(null);
   const [qrId, setQrId] = useState<string | null>(null);
   const [sweepOpen, setSweepOpen] = useState(false);
-  const [sweepRecipient, setSweepRecipient] = useState(merchantKeypair.publicKey());
+  const [sweepRecipient, setSweepRecipient] = useState(merchantSigner.publicKey);
   const [sweepAmount, setSweepAmount] = useState("");
+  const [sweepToken, setSweepToken] = useState<string>(CONFIG.nativeXlmSacId);
+
+  const totalCount = splitterState?.invoices.length ?? 0;
+  const openCount = splitterState?.invoices.filter((i) => i.status === "Open").length ?? 0;
+
+  const routedBySymbol = new Map<string, bigint>();
+  for (const inv of splitterState?.invoices ?? []) {
+    if (inv.totalPaid > 0n) {
+      const sym = getTokenInfo(inv.token).symbol;
+      routedBySymbol.set(sym, (routedBySymbol.get(sym) ?? 0n) + inv.totalPaid);
+    }
+  }
+  const routedSummary =
+    routedBySymbol.size === 0
+      ? "0 XLM"
+      : Array.from(routedBySymbol.entries())
+          .map(([sym, amt]) => `${formatTokenAmount(amt)} ${sym}`)
+          .join(" · ");
+
+  const heldEntries = Object.entries(splitterState?.tokenBalances ?? {}).filter(
+    ([, bal]) => bal > 0n
+  );
+  const heldSummary =
+    heldEntries.length === 0
+      ? "0 XLM"
+      : heldEntries
+          .map(([id, bal]) => `${formatTokenAmount(bal)} ${getTokenInfo(id).symbol}`)
+          .join(" · ");
 
   const handleSettle = async (inv: InvoiceRecord) => {
     setNotice(null);
     setBusyAction(`settle-${inv.id}`);
     try {
-      await onEnsureMerchantFunded();
-      const amount = inv.amount > 0n ? inv.amount : splitterState?.balanceStroops ?? 0n;
-      const { txHash } = await settleDepositFlowB(merchantKeypair, activeSplitterId, inv.id, amount);
-      setNotice({ text: `Settled ${stroopsToXlm(amount)} XLM for #${inv.id}`, txHash });
+      if (signerMode === "demo") await onEnsureMerchantFunded();
+      const tokenBal =
+        splitterState?.tokenBalances[inv.token] ??
+        (inv.token === CONFIG.nativeXlmSacId ? splitterState?.balanceStroops ?? 0n : 0n);
+      const amount = inv.amount > 0n ? inv.amount : tokenBal;
+      const sym = getTokenInfo(inv.token).symbol;
+      const { txHash } = await settleDepositFlowB(merchantSigner, activeSplitterId, inv.id, amount);
+      setNotice({ text: `Settled ${formatTokenAmount(amount)} ${sym} for #${inv.id}`, txHash });
       await Promise.all([onRefresh(), onRefreshEvents()]);
     } catch (err) {
       setNotice({ text: err instanceof Error ? err.message : String(err), error: true });
@@ -88,8 +129,8 @@ export function InvoicesView({
     setNotice(null);
     setBusyAction(`cancel-${inv.id}`);
     try {
-      await onEnsureMerchantFunded();
-      const { txHash } = await cancelInvoice(merchantKeypair, activeSplitterId, inv.id);
+      if (signerMode === "demo") await onEnsureMerchantFunded();
+      const { txHash } = await cancelInvoice(merchantSigner, activeSplitterId, inv.id);
       setNotice({ text: `Cancelled #${inv.id}`, txHash });
       await onRefresh();
     } catch (err) {
@@ -108,7 +149,7 @@ export function InvoicesView({
     }
     let amt: bigint;
     try {
-      amt = xlmToStroops(sweepAmount);
+      amt = parseTokenAmount(sweepAmount);
       if (amt <= 0n) throw new Error("Amount must be greater than 0.");
     } catch (err) {
       setNotice({ text: err instanceof Error ? err.message : "Invalid amount.", error: true });
@@ -116,15 +157,18 @@ export function InvoicesView({
     }
     setBusyAction("sweep");
     try {
-      await onEnsureMerchantFunded();
+      if (signerMode === "demo") await onEnsureMerchantFunded();
       const { txHash } = await sweepUnassigned(
-        merchantKeypair,
+        merchantSigner,
         activeSplitterId,
-        CONFIG.nativeXlmSacId,
+        sweepToken,
         sweepRecipient,
         amt
       );
-      setNotice({ text: `Swept ${stroopsToXlm(amt)} XLM`, txHash });
+      setNotice({
+        text: `Swept ${formatTokenAmount(amt)} ${getTokenInfo(sweepToken).symbol}`,
+        txHash,
+      });
       setSweepAmount("");
       setSweepOpen(false);
       await onRefresh();
@@ -140,7 +184,7 @@ export function InvoicesView({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight text-white">
-            Invoices
+            Dashboard
           </h1>
           <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
             <AddressChip
@@ -148,29 +192,16 @@ export function InvoicesView({
               href={EXPLORER_CONTRACT_URL(activeSplitterId)}
             />
             {splitterState && (
-              <>
-                <AddressChip
-                  value={splitterState.owner}
-                  label={`Owner ${shortAddr(splitterState.owner, 4, 4)}`}
-                  href={EXPLORER_ACCOUNT_URL(splitterState.owner)}
-                />
-                <Tooltip
-                  align="left"
-                  content="Unsettled Flow B deposits currently sitting in this contract."
-                >
-                  <span
-                    tabIndex={0}
-                    className="cursor-help rounded-lg bg-white/[0.045] px-2 py-1 font-mono text-xs text-zinc-200 tabular-nums"
-                  >
-                    {stroopsToXlm(splitterState.balanceStroops)} XLM held
-                  </span>
-                </Tooltip>
-              </>
+              <AddressChip
+                value={splitterState.owner}
+                label={`Owner ${shortAddr(splitterState.owner, 4, 4)}`}
+                href={EXPLORER_ACCOUNT_URL(splitterState.owner)}
+              />
             )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {activeSplitterId !== CONFIG.demoSplitterContractId && (
             <Button
               size="sm"
@@ -184,8 +215,65 @@ export function InvoicesView({
             <ArrowsClockwise className="h-3.5 w-3.5" weight="bold" />
             Refresh
           </Button>
+          {isOwner && (
+            <Button size="sm" variant="primary" onClick={onCreateNew}>
+              <Plus className="h-3.5 w-3.5" weight="bold" />
+              New invoice
+            </Button>
+          )}
         </div>
       </div>
+
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl bg-surface px-4 py-3.5 ring-1 ring-white/[0.06]">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+            Total routed
+          </div>
+          <div className="mt-1 truncate font-mono text-xl font-semibold text-white tabular-nums">
+            {routedSummary}
+          </div>
+        </div>
+        <div className="rounded-2xl bg-surface px-4 py-3.5 ring-1 ring-white/[0.06]">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+            Invoices
+          </div>
+          <div className="mt-1 font-mono text-xl font-semibold text-white tabular-nums">
+            {openCount} <span className="text-xs font-normal text-zinc-500">open / {totalCount} total</span>
+          </div>
+        </div>
+        <Tooltip
+          align="right"
+          content="Unsettled Flow B deposits currently sitting in this contract."
+          className="w-full"
+        >
+          <div className="w-full cursor-help rounded-2xl bg-surface px-4 py-3.5 ring-1 ring-white/[0.06]">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+              Held in contract
+            </div>
+            <div
+              className={cn(
+                "mt-1 truncate font-mono text-xl font-semibold tabular-nums",
+                heldEntries.length > 0 ? "text-teal-300" : "text-white"
+              )}
+            >
+              {heldSummary}
+            </div>
+            {heldEntries.length > 0 && (
+              <div className="mt-0.5 text-[10px] text-teal-400/80">Ready to settle</div>
+            )}
+          </div>
+        </Tooltip>
+      </section>
+
+      {!isOwner && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white/[0.03] px-4 py-3 text-xs text-zinc-300 ring-1 ring-white/[0.07]">
+          <span>Viewing read-only splitter. Deploy your own contract to create & settle invoices.</span>
+          <Button size="sm" variant="primary" onClick={onDeployOwn}>
+            <RocketLaunch className="h-3.5 w-3.5" weight="duotone" />
+            Deploy yours
+          </Button>
+        </div>
+      )}
 
       {notice && (
         <div
@@ -210,10 +298,14 @@ export function InvoicesView({
         ) : (
           <ul className="divide-y divide-white/[0.06]">
             {splitterState.invoices.map((inv) => {
+              const tokenBal =
+                splitterState.tokenBalances[inv.token] ??
+                (inv.token === CONFIG.nativeXlmSacId ? splitterState.balanceStroops : 0n);
+              const invSymbol = getTokenInfo(inv.token).symbol;
               const canSettle =
                 isOwner &&
                 inv.status === "Open" &&
-                splitterState.balanceStroops >= (inv.amount > 0n ? inv.amount : 1n);
+                tokenBal >= (inv.amount > 0n ? inv.amount : 1n);
               const showQr = qrId === String(inv.id);
 
               return (
@@ -248,10 +340,10 @@ export function InvoicesView({
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
                       <span className="mr-1 font-mono text-sm font-semibold text-white tabular-nums">
                         {inv.amount > 0n
-                          ? `${stroopsToXlm(inv.amount)} XLM`
+                          ? `${formatTokenAmount(inv.amount)} ${invSymbol}`
                           : inv.totalPaid > 0n
-                          ? `${stroopsToXlm(inv.totalPaid)} XLM`
-                          : "Open"}
+                          ? `${formatTokenAmount(inv.totalPaid)} ${invSymbol}`
+                          : `Open · ${invSymbol}`}
                       </span>
                       {canSettle && (
                         <Tooltip
@@ -353,6 +445,14 @@ export function InvoicesView({
               onSubmit={handleSweep}
               className="mb-4 flex flex-col gap-2 overflow-hidden sm:flex-row"
             >
+              <select
+                value={sweepToken}
+                onChange={(e) => setSweepToken(e.target.value)}
+                className={cn(INPUT_CLASSES, "w-full font-mono text-xs sm:w-28")}
+              >
+                <option value={CONFIG.nativeXlmSacId}>XLM</option>
+                <option value={CONFIG.testnetUsdcSacId}>USDC</option>
+              </select>
               <input
                 className={cn(INPUT_CLASSES, "min-w-0 flex-1 font-mono text-xs")}
                 placeholder="G… recovery address"
@@ -361,7 +461,7 @@ export function InvoicesView({
               />
               <input
                 className={cn(INPUT_CLASSES, "w-full font-mono text-xs tabular-nums sm:w-28")}
-                placeholder="XLM"
+                placeholder="Amount"
                 value={sweepAmount}
                 onChange={(e) => setSweepAmount(e.target.value)}
               />
@@ -397,7 +497,7 @@ export function InvoicesView({
                       {shortAddr(ev.from, 6, 5)}
                     </td>
                     <td className="py-2.5 pr-3 text-right font-mono font-medium text-white tabular-nums">
-                      {stroopsToXlm(ev.amountStroops)} XLM
+                      {formatTokenAmount(ev.amountStroops)} {getTokenInfo(ev.tokenId).symbol}
                     </td>
                     <td className="py-2.5 text-right">
                       <AddressChip

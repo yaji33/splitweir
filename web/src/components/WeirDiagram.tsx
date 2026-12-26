@@ -5,9 +5,9 @@ import { QRCodeSVG } from "qrcode.react";
 import {
   EXPLORER_ACCOUNT_URL,
   bpsToPercent,
+  formatTokenAmount,
   shortAddr,
   splitShareStroops,
-  stroopsToXlm,
 } from "../lib/config";
 import { cn } from "../lib/cn";
 import type { SplitRule } from "../lib/stellar";
@@ -22,17 +22,21 @@ const CHANNEL_COLORS = [
   "#34d399",
 ];
 
-const RECIPIENT_CARD_HEIGHT = 56;
+const RECIPIENT_CARD_HEIGHT = 64;
 const RECIPIENT_CARD_GAP = 10;
 
 interface WeirDiagramProps {
   muxedAddress?: string;
   invoiceId?: bigint | string;
   amountStroops: bigint;
+  tokenSymbol?: string;
   isOpenAmount?: boolean;
   amountInput?: string;
   onAmountChange?: (value: string) => void;
   splits: SplitRule[];
+  recipientRoles?: string[];
+  recipientBalances?: Record<string, bigint | null>;
+  deltaStroops?: bigint[] | null;
   pulsing?: boolean;
   settled?: boolean;
   showQrToggle?: boolean;
@@ -43,10 +47,14 @@ export function WeirDiagram({
   muxedAddress,
   invoiceId,
   amountStroops,
+  tokenSymbol = "XLM",
   isOpenAmount = false,
   amountInput = "",
   onAmountChange,
   splits,
+  recipientRoles,
+  recipientBalances,
+  deltaStroops,
   pulsing = false,
   settled = false,
   showQrToggle = true,
@@ -74,13 +82,13 @@ export function WeirDiagram({
 
   return (
     <div className={cn("relative rounded-2xl bg-surface p-5 ring-1 ring-white/[0.06] sm:p-6", className)}>
-      <div className="mb-3 hidden items-center md:grid md:grid-cols-[minmax(0,220px)_1fr_minmax(0,240px)]">
+      <div className="mb-3 hidden items-center md:grid md:grid-cols-[minmax(0,224px)_1fr_minmax(0,268px)]">
         <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
           <span>Deposit in</span>
           {muxedAddress && <span className="text-teal-400/80">No memo</span>}
         </div>
         <div className="flex justify-center">
-          <Tooltip content="Soroban contract splits XLM by basis points in 1 tx.">
+          <Tooltip content={`Soroban contract splits ${tokenSymbol} by basis points in 1 tx.`}>
             <span className="cursor-help text-[10px] font-medium uppercase tracking-wider text-zinc-500 underline decoration-dotted decoration-zinc-700 underline-offset-2">
               Auto-split
             </span>
@@ -88,17 +96,21 @@ export function WeirDiagram({
         </div>
         <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
           <span>Recipients</span>
-          <span>XLM</span>
+          <span>{tokenSymbol}</span>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 items-center gap-5 md:grid-cols-[minmax(0,220px)_1fr_minmax(0,240px)] md:gap-0">
+      <div className="grid grid-cols-1 items-center gap-5 md:grid-cols-[minmax(0,224px)_1fr_minmax(0,268px)] md:gap-0">
         <div className="relative z-10 flex flex-col gap-2">
           <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500 md:hidden">
             <span>Deposit in</span>
             {muxedAddress && <span className="text-teal-400/80">No memo</span>}
           </div>
-          <div className="flex flex-col gap-3 rounded-2xl bg-raised p-4 ring-1 ring-white/[0.08]">
+          <div className="relative flex flex-col gap-3 rounded-2xl bg-raised p-4 ring-1 ring-white/[0.08]">
+            <span
+              aria-hidden="true"
+              className="absolute -right-1.5 top-1/2 hidden h-2.5 w-2.5 -translate-y-1/2 rounded-full bg-teal-400 ring-2 ring-surface md:block"
+            />
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400">
                 <Waves className="h-3.5 w-3.5 text-teal-400" weight="duotone" />
@@ -121,21 +133,21 @@ export function WeirDiagram({
                 <input
                   value={amountInput}
                   onChange={(e) => onAmountChange(e.target.value)}
-                  aria-label="Payment amount in XLM"
+                  aria-label={`Payment amount in ${tokenSymbol}`}
                   className="w-full min-w-0 bg-transparent font-mono text-3xl font-semibold tracking-tight text-white tabular-nums outline-none"
                   placeholder="10"
                 />
                 <span className="shrink-0 text-xs font-semibold tracking-wide text-zinc-400">
-                  XLM
+                  {tokenSymbol}
                 </span>
               </div>
             ) : (
               <div className="flex items-baseline gap-2">
                 <span className="font-mono text-3xl font-semibold tracking-tight text-white tabular-nums">
-                  {amountStroops > 0n ? stroopsToXlm(amountStroops) : "0"}
+                  {amountStroops > 0n ? formatTokenAmount(amountStroops) : "0"}
                 </span>
                 <span className="text-xs font-semibold tracking-wide text-zinc-400">
-                  XLM
+                  {tokenSymbol}
                 </span>
               </div>
             )}
@@ -166,8 +178,9 @@ export function WeirDiagram({
 
         <div className="hidden md:block">
           <svg
-            viewBox={`0 0 180 ${svgHeight}`}
-            className="block w-full overflow-visible"
+            viewBox={`0 0 240 ${svgHeight}`}
+            preserveAspectRatio="none"
+            className="block h-full w-full overflow-visible"
             style={{ height: svgHeight }}
             aria-hidden="true"
           >
@@ -175,9 +188,9 @@ export function WeirDiagram({
               const targetY =
                 idx * (RECIPIENT_CARD_HEIGHT + RECIPIENT_CARD_GAP) + RECIPIENT_CARD_HEIGHT / 2;
               const color = CHANNEL_COLORS[idx % CHANNEL_COLORS.length];
-              const d = `M 0 ${startY} C 75 ${startY}, 105 ${targetY}, 180 ${targetY}`;
+              const d = `M 0 ${startY} C 96 ${startY}, 144 ${targetY}, 240 ${targetY}`;
               const ratio = validBpsSum > 0 ? s.bps / validBpsSum : 1 / count;
-              const strokeWidth = Math.max(1.75, Math.min(6, 1.5 + ratio * 5.5));
+              const strokeWidth = Math.max(1.75, Math.min(5, 1.5 + ratio * 4.2));
 
               return (
                 <g key={idx}>
@@ -185,9 +198,10 @@ export function WeirDiagram({
                     d={d}
                     fill="none"
                     stroke={color}
-                    strokeOpacity={pulsing || settled ? 0.55 : 0.24}
+                    strokeOpacity={pulsing || settled ? 0.55 : 0.28}
                     strokeWidth={strokeWidth}
                     strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
                   />
                   {(pulsing || settled) && (
                     <motion.path
@@ -196,6 +210,7 @@ export function WeirDiagram({
                       stroke={color}
                       strokeWidth={strokeWidth}
                       strokeLinecap="round"
+                      vectorEffect="non-scaling-stroke"
                       initial={{ pathLength: 0.28, pathOffset: 0, opacity: 0.95 }}
                       animate={{
                         pathOffset: [0, 1],
@@ -209,8 +224,6 @@ export function WeirDiagram({
                       }}
                     />
                   )}
-                  <circle cx={0} cy={startY} r={3.5} fill="#14b8a6" />
-                  <circle cx={180} cy={targetY} r={3.5} fill={color} />
                 </g>
               );
             })}
@@ -224,7 +237,7 @@ export function WeirDiagram({
         <div className="relative z-10 flex flex-col gap-2">
           <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500 md:hidden">
             <span>Recipients</span>
-            <span>XLM</span>
+            <span>{tokenSymbol}</span>
           </div>
           <div className="flex flex-col gap-[10px]">
             {splits.map((s, idx) => {
@@ -233,34 +246,68 @@ export function WeirDiagram({
               const recipientLabel = isValidG
                 ? shortAddr(s.recipient, 5, 4)
                 : `Channel ${idx + 1}`;
+              const role = recipientRoles?.[idx]?.trim();
+              const liveBal =
+                isValidG && recipientBalances ? recipientBalances[s.recipient] : undefined;
+              const delta = deltaStroops?.[idx] ?? 0n;
 
               return (
                 <motion.div
                   key={`${idx}-${s.recipient}`}
                   layout
-                  className="flex h-[56px] items-center justify-between gap-3 rounded-xl bg-raised px-3.5 ring-1 ring-white/[0.06]"
+                  className="relative flex h-[64px] items-center justify-between gap-3 rounded-xl bg-raised px-3.5 ring-1 ring-white/[0.06]"
                 >
+                  <span
+                    aria-hidden="true"
+                    className="absolute -left-1.5 top-1/2 hidden h-2.5 w-2.5 -translate-y-1/2 rounded-full ring-2 ring-surface md:block"
+                    style={{ backgroundColor: color }}
+                  />
                   <div className="flex min-w-0 items-center gap-2.5">
                     <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      className="h-2 w-2 shrink-0 rounded-full md:hidden"
                       style={{ backgroundColor: color }}
                     />
                     <div className="min-w-0 leading-tight">
-                      <div className="truncate font-mono text-xs text-zinc-200">
-                        {muxedAddress && isValidG ? (
-                          <a
-                            href={EXPLORER_ACCOUNT_URL(s.recipient)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="transition-colors hover:text-teal-300"
-                          >
-                            {recipientLabel}
-                          </a>
+                      <div className="flex items-center gap-1.5 truncate">
+                        {role ? (
+                          <>
+                            <span className="truncate text-xs font-medium text-zinc-100">
+                              {role}
+                            </span>
+                            {isValidG &&
+                              (muxedAddress ? (
+                                <a
+                                  href={EXPLORER_ACCOUNT_URL(s.recipient)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="shrink-0 font-mono text-[10px] text-zinc-500 transition-colors hover:text-teal-300"
+                                >
+                                  {shortAddr(s.recipient, 4, 3)}
+                                </a>
+                              ) : (
+                                <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+                                  {shortAddr(s.recipient, 4, 3)}
+                                </span>
+                              ))}
+                          </>
                         ) : (
-                          recipientLabel
+                          <div className="truncate font-mono text-xs text-zinc-200">
+                            {muxedAddress && isValidG ? (
+                              <a
+                                href={EXPLORER_ACCOUNT_URL(s.recipient)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="transition-colors hover:text-teal-300"
+                              >
+                                {recipientLabel}
+                              </a>
+                            ) : (
+                              recipientLabel
+                            )}
+                          </div>
                         )}
                       </div>
-                      <div className="flex items-center gap-1 font-mono text-[11px] text-zinc-500 tabular-nums">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1 font-mono text-[10px] text-zinc-500 tabular-nums">
                         <span>{bpsToPercent(s.bps)}</span>
                         {idx === 0 && (
                           <>
@@ -278,14 +325,37 @@ export function WeirDiagram({
                             </Tooltip>
                           </>
                         )}
+                        {liveBal !== undefined && liveBal !== null && (
+                          <>
+                            <span>·</span>
+                            <span className="text-zinc-400">
+                              {formatTokenAmount(liveBal)} bal
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
-                  <span className="shrink-0 font-mono text-sm font-semibold text-white tabular-nums">
-                    {amountStroops > 0n && validBpsSum === 10_000
-                      ? stroopsToXlm(shares[idx])
-                      : "—"}
-                  </span>
+                  <div className="flex shrink-0 flex-col items-end leading-tight">
+                    <span className="font-mono text-sm font-semibold text-white tabular-nums">
+                      {amountStroops > 0n && validBpsSum === 10_000
+                        ? formatTokenAmount(shares[idx])
+                        : "—"}
+                    </span>
+                    <AnimatePresence>
+                      {delta > 0n && (
+                        <motion.span
+                          initial={{ opacity: 0, y: 4, scale: 0.92 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{ duration: 0.18 }}
+                          className="mt-0.5 rounded-full bg-teal-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-teal-300 tabular-nums"
+                        >
+                          +{formatTokenAmount(delta)}
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+                  </div>
                 </motion.div>
               );
             })}
