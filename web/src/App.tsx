@@ -11,8 +11,6 @@ import {
 import {
   CONFIG,
   EXPLORER_CONTRACT_URL,
-  formatTokenAmount,
-  getTokenInfo,
   shortAddr,
 } from "./lib/config";
 import {
@@ -484,10 +482,9 @@ export default function App() {
                 <div className="space-y-1 overflow-y-auto pr-1">
                   {splitterState?.invoices.map((inv) => {
                     const selected = tab === "live" && selectedInvoiceId === inv.id;
-                    const sym = getTokenInfo(inv.token).symbol;
                     const statusTone =
                       inv.status === "Paid"
-                        ? "text-teal-300"
+                        ? "text-teal-300/80"
                         : inv.status === "Cancelled"
                         ? "text-zinc-500"
                         : "text-amber-300";
@@ -507,8 +504,8 @@ export default function App() {
                         }`}
                       >
                         <span className="truncate text-xs font-medium">{inv.memoLabel}</span>
-                        <span className={`shrink-0 font-mono text-[10px] tabular-nums ${selected ? statusTone : "text-zinc-500"}`}>
-                          {inv.amount > 0n ? `${formatTokenAmount(inv.amount)} ${sym}` : `#${String(inv.id)}`}
+                        <span className={`shrink-0 text-[10px] font-medium ${statusTone}`}>
+                          {inv.status}
                         </span>
                       </button>
                     );

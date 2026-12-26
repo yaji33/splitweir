@@ -291,12 +291,11 @@ export function LiveSplitView({
     ? `stellar contract invoke --id ${activeInvoice.token} --source-account <KEY> --network testnet -- transfer --from <G_ADDR> --to ${activeInvoice.muxedAddress} --amount ${activeAmountStroops > 0n ? String(activeAmountStroops) : "50000000"}`
     : "";
 
-  const recentEvents = (() => {
-    if (!activeInvoice) return deposits.slice(0, 5);
-    const matching = deposits.filter((ev) => ev.muxedId === String(activeInvoice.id));
-    const others = deposits.filter((ev) => ev.muxedId !== String(activeInvoice.id));
-    return [...matching, ...others].slice(0, 5);
-  })();
+  const invoiceEvents = activeInvoice
+    ? deposits.filter((ev) => ev.muxedId === String(activeInvoice.id))
+    : [];
+  const latestInvoiceDeposit = invoiceEvents[0] ?? null;
+  const visibleEvents = invoiceEvents.slice(0, 5);
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
@@ -551,20 +550,27 @@ export function LiveSplitView({
                 <span>
                   {isExpired
                     ? "This invoice has expired and no longer accepts payments."
-                    : `Fixed invoice already ${activeInvoice.status.toLowerCase()}.`}
+                    : activeInvoice.status === "Paid"
+                    ? `Paid in full · ${formatTokenAmount(activeInvoice.totalPaid)} ${tokenInfo.symbol} split to ${activeInvoice.splits.length} recipients.`
+                    : `Invoice ${activeInvoice.status.toLowerCase()}.`}
                 </span>
-                {!isClientMode && invoices.some((i) => i.status === "Open") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const openInv = invoices.find((i) => i.status === "Open");
-                      if (openInv) onSelectInvoice(openInv.id);
-                    }}
-                    className="inline-flex cursor-pointer items-center gap-1 font-medium text-teal-300 hover:text-teal-200"
+                {activeInvoice.status === "Paid" && latestInvoiceDeposit && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() =>
+                      setReceiptModalData({
+                        invoice: activeInvoice,
+                        txHash: latestInvoiceDeposit.txHash,
+                        ledger: latestInvoiceDeposit.ledger,
+                        amountStroops: latestInvoiceDeposit.amountStroops,
+                        payer: latestInvoiceDeposit.from,
+                      })
+                    }
                   >
-                    Open live invoice
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
+                    <SealCheck className="h-3.5 w-3.5 text-teal-300" weight="duotone" />
+                    View receipt
+                  </Button>
                 )}
               </div>
             )}
@@ -654,7 +660,7 @@ export function LiveSplitView({
             <div className="mb-3 flex items-center justify-between gap-2 px-1">
               <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
                 <LedgerStreamIcon className="h-4 w-4 text-teal-400" />
-                <span>Recent on-chain activity</span>
+                <span>Settlements for #{String(activeInvoice.id)}</span>
               </div>
               {!isClientMode && (
                 <button
@@ -668,13 +674,13 @@ export function LiveSplitView({
               )}
             </div>
 
-            {recentEvents.length === 0 ? (
+            {visibleEvents.length === 0 ? (
               <p className="rounded-xl bg-black/20 px-4 py-3 text-xs text-zinc-500">
-                No on-chain transfers in the last 9,500 ledgers — trigger one above to watch it land live.
+                No on-chain transfers for #{String(activeInvoice.id)} yet — trigger one above to watch it land live.
               </p>
             ) : (
               <div className="space-y-2">
-                {recentEvents.map((ev) => {
+                {visibleEvents.map((ev) => {
                   const evSymbol = getTokenInfo(ev.tokenId).symbol;
                   const matchingInv = invoices.find((i) => String(i.id) === ev.muxedId);
                   const relTime = formatRelativeTime(ev.createdAt);

@@ -579,7 +579,7 @@ export function InvoicesView({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {latestDeposit && (
+                        {inv.status === "Open" && latestDeposit && (
                           <Tooltip align="right" content="Open printable verifiable payment receipt.">
                             <Button
                               size="sm"
@@ -620,23 +620,39 @@ export function InvoicesView({
                             Cancel
                           </Button>
                         )}
-                        <Tooltip
-                          align="right"
-                          content="Copy hosted client checkout link (?mode=pay)"
-                        >
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => void copyPayLink(inv.id)}
+                        {inv.status === "Open" ? (
+                          <Tooltip
+                            align="right"
+                            content="Copy hosted client checkout link (?mode=pay)"
                           >
-                            {linkCopied ? (
-                              <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />
-                            ) : (
-                              <LinkSimple className="h-3.5 w-3.5" weight="bold" />
-                            )}
-                            {linkCopied ? "Copied" : "Copy link"}
-                          </Button>
-                        </Tooltip>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => void copyPayLink(inv.id)}
+                            >
+                              {linkCopied ? (
+                                <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />
+                              ) : (
+                                <LinkSimple className="h-3.5 w-3.5" weight="bold" />
+                              )}
+                              {linkCopied ? "Copied" : "Copy link"}
+                            </Button>
+                          </Tooltip>
+                        ) : (
+                          inv.status === "Paid" &&
+                          latestDeposit && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() =>
+                                setReceiptTarget({ invoice: inv, deposit: latestDeposit })
+                              }
+                            >
+                              <SealCheck className="h-3.5 w-3.5 text-teal-300" weight="duotone" />
+                              View receipt
+                            </Button>
+                          )
+                        )}
                       </div>
                     </div>
 
