@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Keypair } from "@stellar/stellar-sdk";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowRight,
+  CaretDown,
   Check,
   CheckCircle,
   CopySimple,
@@ -61,6 +62,26 @@ export function LiveSplitView({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<ReceiptState | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const switcherRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!switcherOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (switcherRef.current && !switcherRef.current.contains(e.target as Node)) {
+        setSwitcherOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSwitcherOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [switcherOpen]);
 
   const copy = async (key: string, text: string) => {
     await navigator.clipboard.writeText(text);
@@ -169,34 +190,6 @@ export function LiveSplitView({
         </div>
       </section>
 
-      {invoices.length > 1 && (
-        <div className="flex flex-wrap items-center gap-2">
-          {invoices.map((inv) => {
-            const active = activeInvoice?.id === inv.id;
-            return (
-              <button
-                key={String(inv.id)}
-                type="button"
-                onClick={() => {
-                  setReceipt(null);
-                  setErrorMsg(null);
-                  onSelectInvoice(inv.id);
-                }}
-                className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all ${
-                  active
-                    ? "bg-white/[0.11] text-white ring-1 ring-teal-500/50"
-                    : "bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-200"
-                }`}
-              >
-                <span className="font-mono">#{String(inv.id)}</span>
-                <span className="max-w-[140px] truncate">{inv.memoLabel}</span>
-                <span className="h-1.5 w-1.5 rounded-full bg-current opacity-60" />
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       {!activeInvoice ? (
         <div className="rounded-2xl bg-surface p-10 text-center text-sm text-zinc-400 ring-1 ring-white/[0.06]">
           {loadingState ? "Loading live Stellar Testnet invoices…" : "No invoice selected."}
@@ -204,12 +197,96 @@ export function LiveSplitView({
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <div className="flex items-center gap-3">
-              <span className="text-sm font-medium text-zinc-200">
-                {activeInvoice.memoLabel}
-              </span>
-              <StatusDot status={activeInvoice.status} />
-            </div>
+            {invoices.length > 1 ? (
+              <div ref={switcherRef} className="relative">
+                <button
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={switcherOpen}
+                  onClick={() => setSwitcherOpen((v) => !v)}
+                  className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl bg-white/[0.04] px-3 py-1.5 ring-1 ring-white/[0.07] transition-colors hover:bg-white/[0.08]"
+                >
+                  <span className="font-mono text-xs text-zinc-400 tabular-nums">
+                    #{String(activeInvoice.id)}
+                  </span>
+                  <span className="text-sm font-medium text-zinc-100">
+                    {activeInvoice.memoLabel}
+                  </span>
+                  <StatusDot status={activeInvoice.status} />
+                  <CaretDown
+                    className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-150 ${
+                      switcherOpen ? "rotate-180" : ""
+                    }`}
+                    weight="bold"
+                  />
+                </button>
+
+                <AnimatePresence>
+                  {switcherOpen && (
+                    <motion.div
+                      role="listbox"
+                      initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                      transition={{ duration: 0.12 }}
+                      className="absolute left-0 top-full z-40 mt-2 max-h-64 w-72 overflow-y-auto rounded-2xl bg-raised p-1.5 shadow-2xl shadow-black/70 ring-1 ring-white/[0.09]"
+                    >
+                      {invoices.map((inv) => {
+                        const active = activeInvoice.id === inv.id;
+                        const dotClass =
+                          inv.status === "Paid"
+                            ? "bg-teal-400"
+                            : inv.status === "Cancelled"
+                            ? "bg-zinc-500"
+                            : "bg-amber-400";
+                        return (
+                          <button
+                            key={String(inv.id)}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            onClick={() => {
+                              setReceipt(null);
+                              setErrorMsg(null);
+                              onSelectInvoice(inv.id);
+                              setSwitcherOpen(false);
+                            }}
+                            className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
+                              active
+                                ? "bg-white/[0.09] text-white"
+                                : "text-zinc-300 hover:bg-white/[0.05] hover:text-white"
+                            }`}
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+                              <span className="shrink-0 font-mono text-zinc-400 tabular-nums">
+                                #{String(inv.id)}
+                              </span>
+                              <span className="truncate font-medium">{inv.memoLabel}</span>
+                            </span>
+                            <span className="flex shrink-0 items-center gap-1.5">
+                              <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                                {inv.amount > 0n ? `${stroopsToXlm(inv.amount)} XLM` : "Open"}
+                              </span>
+                              {active && (
+                                <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            ) : (
+              <div className="flex items-center gap-3">
+                <span className="text-sm font-medium text-zinc-200">
+                  {activeInvoice.memoLabel}
+                </span>
+                <StatusDot status={activeInvoice.status} />
+              </div>
+            )}
             <span className="font-mono text-xs text-zinc-500 tabular-nums">
               {activeInvoice.paymentCount > 0
                 ? `${stroopsToXlm(activeInvoice.totalPaid)} XLM routed`

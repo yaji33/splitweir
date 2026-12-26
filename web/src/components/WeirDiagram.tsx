@@ -22,6 +22,9 @@ const CHANNEL_COLORS = [
   "#34d399",
 ];
 
+const RECIPIENT_CARD_HEIGHT = 56;
+const RECIPIENT_CARD_GAP = 10;
+
 interface WeirDiagramProps {
   muxedAddress?: string;
   invoiceId?: bigint | string;
@@ -66,14 +69,32 @@ export function WeirDiagram({
   };
 
   const count = Math.max(1, splits.length);
-  const svgHeight = Math.max(140, count * 68);
+  const svgHeight = count * RECIPIENT_CARD_HEIGHT + (count - 1) * RECIPIENT_CARD_GAP;
   const startY = svgHeight / 2;
 
   return (
     <div className={cn("relative rounded-2xl bg-surface p-5 ring-1 ring-white/[0.06] sm:p-6", className)}>
+      <div className="mb-3 hidden items-center md:grid md:grid-cols-[minmax(0,220px)_1fr_minmax(0,240px)]">
+        <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+          <span>Deposit in</span>
+          {muxedAddress && <span className="text-teal-400/80">No memo</span>}
+        </div>
+        <div className="flex justify-center">
+          <Tooltip content="Soroban contract splits XLM by basis points in 1 tx.">
+            <span className="cursor-help text-[10px] font-medium uppercase tracking-wider text-zinc-500 underline decoration-dotted decoration-zinc-700 underline-offset-2">
+              Auto-split
+            </span>
+          </Tooltip>
+        </div>
+        <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+          <span>Recipients</span>
+          <span>XLM</span>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 items-center gap-5 md:grid-cols-[minmax(0,220px)_1fr_minmax(0,240px)] md:gap-0">
         <div className="relative z-10 flex flex-col gap-2">
-          <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+          <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500 md:hidden">
             <span>Deposit in</span>
             {muxedAddress && <span className="text-teal-400/80">No memo</span>}
           </div>
@@ -143,23 +164,16 @@ export function WeirDiagram({
           </div>
         </div>
 
-        <div className="hidden md:flex md:flex-col">
-          <div className="mb-2 flex justify-center">
-            <Tooltip content="Soroban contract splits XLM by basis points in 1 tx.">
-              <span className="cursor-help text-[10px] font-medium uppercase tracking-wider text-zinc-500 underline decoration-dotted decoration-zinc-700 underline-offset-2">
-                Auto-split
-              </span>
-            </Tooltip>
-          </div>
+        <div className="hidden md:block">
           <svg
             viewBox={`0 0 180 ${svgHeight}`}
-            className="w-full overflow-visible"
+            className="block w-full overflow-visible"
             style={{ height: svgHeight }}
             aria-hidden="true"
           >
             {splits.map((s, idx) => {
               const targetY =
-                count === 1 ? svgHeight / 2 : ((idx + 0.5) / count) * svgHeight;
+                idx * (RECIPIENT_CARD_HEIGHT + RECIPIENT_CARD_GAP) + RECIPIENT_CARD_HEIGHT / 2;
               const color = CHANNEL_COLORS[idx % CHANNEL_COLORS.length];
               const d = `M 0 ${startY} C 75 ${startY}, 105 ${targetY}, 180 ${targetY}`;
               const ratio = validBpsSum > 0 ? s.bps / validBpsSum : 1 / count;
@@ -208,11 +222,11 @@ export function WeirDiagram({
         </div>
 
         <div className="relative z-10 flex flex-col gap-2">
-          <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+          <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500 md:hidden">
             <span>Recipients</span>
             <span>XLM</span>
           </div>
-          <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-[10px]">
             {splits.map((s, idx) => {
               const color = CHANNEL_COLORS[idx % CHANNEL_COLORS.length];
               const isValidG = Boolean(s.recipient && s.recipient.startsWith("G"));
@@ -224,7 +238,7 @@ export function WeirDiagram({
                 <motion.div
                   key={`${idx}-${s.recipient}`}
                   layout
-                  className="flex items-center justify-between gap-3 rounded-xl bg-raised px-3.5 py-2.5 ring-1 ring-white/[0.06]"
+                  className="flex h-[56px] items-center justify-between gap-3 rounded-xl bg-raised px-3.5 ring-1 ring-white/[0.06]"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <span
