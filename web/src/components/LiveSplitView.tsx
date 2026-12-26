@@ -11,6 +11,7 @@ import {
   SealCheck,
   ShareNetwork,
   Wallet,
+  X,
 } from "@phosphor-icons/react";
 import {
   EXPLORER_CONTRACT_URL,
@@ -58,9 +59,11 @@ interface LiveSplitViewProps {
   isWrongNetwork: boolean;
   deposits: MuxedDepositEvent[];
   isClientMode: boolean;
+  isDemoSplitter: boolean;
   loadingState: boolean;
   onSelectInvoice: (id: bigint) => void;
   onGoToInvoices: () => void;
+  onCreateOwn: () => void;
   onToggleClientMode?: () => void;
   onOpenWalletModal: () => void;
   onPaymentComplete: () => Promise<void>;
@@ -93,9 +96,11 @@ export function LiveSplitView({
   isWrongNetwork,
   deposits,
   isClientMode,
+  isDemoSplitter,
   loadingState,
   onSelectInvoice,
   onGoToInvoices,
+  onCreateOwn,
   onToggleClientMode,
   onOpenWalletModal,
   onPaymentComplete,
@@ -111,8 +116,23 @@ export function LiveSplitView({
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [recipientBalances, setRecipientBalances] = useState<Record<string, bigint | null>>({});
   const [deltaStroops, setDeltaStroops] = useState<bigint[] | null>(null);
+  const [bannerDismissed, setBannerDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem("splitweir_demo_banner_dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
   const switcherRef = useRef<HTMLDivElement>(null);
   const deltaTimerRef = useRef<number | null>(null);
+
+  const dismissBanner = () => {
+    setBannerDismissed(true);
+    try {
+      sessionStorage.setItem("splitweir_demo_banner_dismissed", "1");
+    } catch {
+    }
+  };
 
   const tokenInfo = activeInvoice ? getTokenInfo(activeInvoice.token) : getTokenInfo("");
 
@@ -299,6 +319,36 @@ export function LiveSplitView({
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
+      {isDemoSplitter && !isClientMode && !bannerDismissed && (
+        <div className="surface-tile flex flex-wrap items-center justify-between gap-2.5 rounded-2xl px-4 py-2.5 text-xs">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="shrink-0 rounded-md bg-teal-500/14 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-teal-300">
+              Testnet Sandbox
+            </span>
+            <span className="text-zinc-300">
+              Memo-free Stellar W… links that split straight to every wallet. Click Pay &amp; Split with auto-funded XLM.
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={onCreateOwn}
+              className="inline-flex cursor-pointer items-center gap-1 font-medium text-teal-300 transition-colors hover:text-teal-200"
+            >
+              Create yours
+              <ArrowRight className="h-3.5 w-3.5" weight="bold" />
+            </button>
+            <button
+              type="button"
+              onClick={dismissBanner}
+              aria-label="Dismiss demo intro"
+              className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-white/[0.08] hover:text-zinc-200"
+            >
+              <X className="h-3.5 w-3.5" weight="bold" />
+            </button>
+          </div>
+        </div>
+      )}
       {!activeInvoice ? (
         <div className="surface-stage rounded-3xl p-10 text-center text-sm text-zinc-400">
           No invoice selected.

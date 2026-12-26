@@ -372,7 +372,9 @@ export default function App() {
                 <div className="flex items-center justify-between">
                   <span className="text-zinc-400">Merchant</span>
                   <span className="font-mono text-zinc-100 tabular-nums">
-                    {merchantBalance === "Unfunded" || merchantBalance === "Unavailable"
+                    {merchantBalance === "Unfunded"
+                      ? "Auto-funded"
+                      : merchantBalance === "Unavailable"
                       ? merchantBalance
                       : `${merchantBalance} XLM`}
                   </span>
@@ -383,7 +385,9 @@ export default function App() {
                 <div className="flex items-center justify-between pt-1">
                   <span className="text-zinc-400">Payer</span>
                   <span className="font-mono text-zinc-100 tabular-nums">
-                    {payerBalance === "Unfunded" || payerBalance === "Unavailable"
+                    {payerBalance === "Unfunded"
+                      ? "Auto-funded"
+                      : payerBalance === "Unavailable"
                       ? payerBalance
                       : `${payerBalance} XLM`}
                   </span>
@@ -550,7 +554,9 @@ export default function App() {
                         Demo Mode
                       </span>
                       <span className="font-mono text-[10px] text-zinc-400 tabular-nums">
-                        {payerBalance === "Unfunded" || payerBalance === "Unavailable"
+                        {payerBalance === "Unfunded"
+                          ? "Auto-funded"
+                          : payerBalance === "Unavailable"
                           ? payerBalance
                           : `${payerBalance} XLM`}
                       </span>
@@ -691,6 +697,7 @@ export default function App() {
                     isWrongNetwork={isWrongNetwork}
                     deposits={deposits}
                     isClientMode={clientMode}
+                    isDemoSplitter={activeSplitterId === CONFIG.demoSplitterContractId}
                     loadingState={loadingState}
                     onSelectInvoice={(id) => {
                       setSelectedInvoiceId(id);
@@ -700,6 +707,11 @@ export default function App() {
                       setClientMode(false);
                       setTab("invoices");
                       syncUrl(activeSplitterId, null, "invoices", false);
+                    }}
+                    onCreateOwn={() => {
+                      setClientMode(false);
+                      setTab("deploy");
+                      syncUrl(activeSplitterId, null, "deploy", false);
                     }}
                     onToggleClientMode={() => {
                       setClientMode(true);
