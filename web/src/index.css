@@ -4,12 +4,52 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-obsidian: #090a0c;
-  --color-surface: #111317;
-  --color-raised: #171a21;
+  --color-obsidian: #080a0f;
+  --color-surface: #10131a;
+  --color-raised: #171c26;
+  --color-elevated: #1e2432;
   --color-teal-core: #14b8a6;
   --color-teal-bright: #2dd4bf;
   --color-teal-ink: #042f2e;
+}
+
+@keyframes weir-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@utility skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.03) 25%,
+    rgba(255, 255, 255, 0.075) 50%,
+    rgba(255, 255, 255, 0.03) 75%
+  );
+  background-size: 200% 100%;
+  animation: weir-shimmer 1.6s ease-in-out infinite;
+}
+
+@utility surface-stage {
+  background-color: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 24px 60px -18px rgba(0, 0, 0, 0.65);
+}
+
+@utility surface-tile {
+  background-color: color-mix(in srgb, var(--color-raised) 92%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.055),
+    0 10px 26px -12px rgba(0, 0, 0, 0.45);
+}
+
+@utility weir-dot-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 20px 20px;
 }
 
 @layer base {
@@ -26,8 +66,21 @@
     margin: 0;
     min-height: 100vh;
     background:
-      radial-gradient(60% 42% at 50% -10%, rgba(20, 184, 166, 0.09), transparent 70%),
+      radial-gradient(64% 44% at 50% -12%, rgba(20, 184, 166, 0.14), transparent 72%),
+      radial-gradient(40% 34% at 88% 18%, rgba(56, 189, 248, 0.05), transparent 75%),
+      radial-gradient(35% 30% at 10% 72%, rgba(245, 158, 11, 0.035), transparent 70%),
       var(--color-obsidian);
+  }
+
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    pointer-events: none;
+    opacity: 0.028;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 220px 220px;
   }
 
   ::selection {
@@ -45,7 +98,16 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
 @media print {
+  body::before {
+    display: none;
+  }
   body * {
     visibility: hidden;
   }
@@ -67,6 +129,6 @@
   .receipt-printable * {
     color: #090a0c !important;
     background-color: transparent !important;
-    border-color: #d4d4d8 !important;
+    box-shadow: none !important;
   }
 }

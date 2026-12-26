@@ -13,6 +13,7 @@ import {
   splitShareStroops,
 } from "../lib/config";
 import type { InvoiceRecord } from "../lib/stellar";
+import { ContractPrismIcon, WeirMark } from "./ui/Icons";
 import { Button, StatusDot } from "./ui/Primitives";
 
 export interface ReceiptModalProps {
@@ -83,25 +84,13 @@ export function ReceiptModal({
             exit={{ opacity: 0, y: 8, scale: 0.98 }}
             transition={{ duration: 0.16 }}
             onClick={(e) => e.stopPropagation()}
-            className="receipt-printable max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-raised p-6 text-zinc-100 shadow-2xl shadow-black/80 ring-1 ring-white/10"
+            className="receipt-printable max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl bg-raised p-6 text-zinc-100 shadow-[0_30px_80px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.08)]"
           >
-            <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
+            <div className="flex items-start justify-between gap-4 pb-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <svg viewBox="0 0 32 32" className="h-5 w-5 shrink-0" aria-hidden="true">
-                    <rect width="32" height="32" rx="8" fill="#171a21" />
-                    <path
-                      d="M7 16h6c3 0 4-6 8-6h4M13 16c3 0 4 6 8 6h4"
-                      stroke="#14b8a6"
-                      strokeWidth="2.4"
-                      strokeLinecap="round"
-                      fill="none"
-                    />
-                    <circle cx="7" cy="16" r="2.1" fill="#14b8a6" />
-                    <circle cx="25" cy="10" r="1.9" fill="#5eead4" />
-                    <circle cx="25" cy="22" r="1.9" fill="#2dd4bf" />
-                  </svg>
-                  <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                  <WeirMark className="h-5 w-5" />
+                  <span className="text-xs font-semibold uppercase tracking-[0.12em] text-zinc-400">
                     Verifiable Payment Receipt
                   </span>
                 </div>
@@ -153,7 +142,7 @@ export function ReceiptModal({
               )}
             </div>
 
-            <div className="mt-4 space-y-2 rounded-xl bg-black/25 p-3.5 text-[11px] ring-1 ring-white/[0.05]">
+            <div className="mt-4 space-y-2 rounded-2xl bg-black/25 p-4 text-[11px]">
               {payer && (
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-zinc-500">Payer</span>
@@ -198,63 +187,58 @@ export function ReceiptModal({
               </div>
             </div>
 
-            <div className="mt-4">
-              <div className="mb-2 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+            <div className="mt-5">
+              <div className="mb-2 text-[10px] font-medium uppercase tracking-[0.12em] text-zinc-500">
                 Split distribution
               </div>
-              <div className="overflow-x-auto rounded-xl ring-1 ring-white/[0.06]">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-white/[0.03] text-[10px] uppercase tracking-wider text-zinc-500">
-                    <tr>
-                      <th className="px-3 py-2 font-medium">Recipient</th>
-                      <th className="px-3 py-2 text-right font-medium">Share</th>
-                      <th className="px-3 py-2 text-right font-medium">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/[0.05]">
-                    {invoice.splits.map((s, idx) => {
-                      const role = s.role?.trim() || recipientRoles?.[idx]?.trim();
-                      const isContract = s.recipient.startsWith("C");
-                      const href = isContract
-                        ? EXPLORER_CONTRACT_URL(s.recipient)
-                        : EXPLORER_ACCOUNT_URL(s.recipient);
-                      return (
-                        <tr key={`${idx}-${s.recipient}`}>
-                          <td className="px-3 py-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {role && (
-                                <span className="font-medium text-zinc-100">{role}</span>
-                              )}
-                              {isContract && (
-                                <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-sky-300">
-                                  Contract
-                                </span>
-                              )}
-                            </div>
-                            <a
-                              href={href}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="font-mono text-[11px] text-zinc-400 hover:text-teal-300"
-                            >
-                              {shortAddr(s.recipient, 7, 5)}
-                            </a>
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono text-zinc-400 tabular-nums">
-                            {bpsToPercent(s.bps)}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono font-medium text-white tabular-nums">
-                            {formatTokenAmount(shares[idx])} {tokenSymbol}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+              <div className="space-y-1.5">
+                {invoice.splits.map((s, idx) => {
+                  const role = s.role?.trim() || recipientRoles?.[idx]?.trim();
+                  const isContract = s.recipient.startsWith("C");
+                  const href = isContract
+                    ? EXPLORER_CONTRACT_URL(s.recipient)
+                    : EXPLORER_ACCOUNT_URL(s.recipient);
+                  return (
+                    <div
+                      key={`${idx}-${s.recipient}`}
+                      className="flex items-center justify-between gap-3 rounded-xl bg-black/20 px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {role && (
+                            <span className="font-medium text-zinc-100">{role}</span>
+                          )}
+                          {isContract && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-sky-300">
+                              <ContractPrismIcon className="h-2.5 w-2.5" />
+                              Contract
+                            </span>
+                          )}
+                        </div>
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-mono text-[11px] text-zinc-400 hover:text-teal-300"
+                        >
+                          {shortAddr(s.recipient, 7, 5)}
+                        </a>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-3">
+                        <span className="font-mono text-zinc-400 tabular-nums">
+                          {bpsToPercent(s.bps)}
+                        </span>
+                        <span className="font-mono font-semibold text-white tabular-nums">
+                          {formatTokenAmount(shares[idx])} {tokenSymbol}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
-            <div className="mt-5 flex flex-col items-start justify-between gap-4 border-t border-white/[0.08] pt-4 sm:flex-row sm:items-center">
+            <div className="mt-5 flex flex-col items-start justify-between gap-4 rounded-2xl bg-black/20 p-4 sm:flex-row sm:items-center">
               <div className="flex items-center gap-3">
                 <div className="rounded-lg bg-white p-1.5">
                   <QRCodeSVG value={txUrl} size={68} />

@@ -8,11 +8,8 @@ import {
   CheckCircle,
   Clock,
   Code,
-  CopySimple,
   Eye,
-  Lightning,
-  PaperPlaneTilt,
-  Receipt,
+  SealCheck,
   ShareNetwork,
   Wallet,
 } from "@phosphor-icons/react";
@@ -36,9 +33,21 @@ import {
   sendDirectDepositFlowB,
   settleDepositFlowB,
 } from "../lib/stellar";
+import { MuxNodeIcon, SplitFlowIcon, TerminalCodeIcon } from "./ui/Icons";
 import { AddressChip, Button, StatusDot, Tooltip } from "./ui/Primitives";
+import { CheckoutSkeleton } from "./ui/Skeletons";
 import { ReceiptModal } from "./ReceiptModal";
 import { WeirDiagram } from "./WeirDiagram";
+
+function formatRelativeTime(iso: string): string {
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return `${diffSec}s ago`;
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86_400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return `${Math.floor(diffSec / 86_400)}d ago`;
+}
 
 interface LiveSplitViewProps {
   splitterId: string;
@@ -58,6 +67,13 @@ interface LiveSplitViewProps {
   onEnsurePayerFunded: () => Promise<void>;
 }
 
+interface ReceiptState extends PaymentResult {
+  flow: "A" | "B";
+  amountStroops: bigint;
+  invoiceId: bigint;
+  tokenSymbol: string;
+}
+
 interface ReceiptModalData {
   invoice: InvoiceRecord;
   txHash: string;
@@ -65,13 +81,6 @@ interface ReceiptModalData {
   amountStroops: bigint;
   flow?: "A" | "B";
   payer?: string;
-}
-
-interface ReceiptState extends PaymentResult {
-  flow: "A" | "B";
-  amountStroops: bigint;
-  invoiceId: bigint;
-  tokenSymbol: string;
 }
 
 export function LiveSplitView({
@@ -145,6 +154,10 @@ export function LiveSplitView({
       if (deltaTimerRef.current !== null) window.clearTimeout(deltaTimerRef.current);
     };
   }, []);
+
+  if (loadingState && !activeInvoice) {
+    return <CheckoutSkeleton />;
+  }
 
   const copy = async (key: string, text: string) => {
     await navigator.clipboard.writeText(text);
@@ -285,7 +298,7 @@ export function LiveSplitView({
   })();
 
   return (
-    <div className="mx-auto max-w-4xl space-y-7">
+    <div className="mx-auto max-w-4xl space-y-6">
       {isClientMode ? (
         <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="space-y-1.5">
@@ -315,17 +328,17 @@ export function LiveSplitView({
           </Tooltip>
         </section>
       ) : (
-        <section className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-2">
-            <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+        <section className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="space-y-1.5">
+            <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-[38px] sm:leading-tight">
               One link. Instant splits.
             </h1>
             <p className="text-sm text-zinc-400">
-              Send clients one memo-free <span className="font-mono text-teal-300">W…</span> link. Payments split straight to every wallet.
+              Memo-free <span className="font-mono text-teal-300">W…</span> invoice links that split straight to every wallet.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:flex-nowrap">
             <Tooltip
               align="right"
               content="View this MerchantSplitter contract on Stellar Expert."
@@ -333,8 +346,8 @@ export function LiveSplitView({
               <AddressChip
                 value={splitterId}
                 href={EXPLORER_CONTRACT_URL(splitterId)}
-                head={6}
-                tail={5}
+                head={5}
+                tail={4}
               />
             </Tooltip>
             {activeInvoice && onToggleClientMode && (
@@ -344,17 +357,13 @@ export function LiveSplitView({
               >
                 <Button size="sm" variant="ghost" onClick={onToggleClientMode}>
                   <Eye className="h-3.5 w-3.5" weight="duotone" />
-                  Client view
+                  Client
                 </Button>
               </Tooltip>
             )}
             {activeInvoice && (
               <Tooltip align="right" content="Copy an HTML pay button snippet for your site or README.">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => copy("embed", embedSnippet)}
-                >
+                <Button size="sm" variant="ghost" onClick={() => copy("embed", embedSnippet)}>
                   {copiedKey === "embed" ? (
                     <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />
                   ) : (
@@ -365,17 +374,13 @@ export function LiveSplitView({
               </Tooltip>
             )}
             {activeInvoice && (
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => copy("share", shareUrl)}
-              >
+              <Button size="sm" variant="secondary" onClick={() => copy("share", shareUrl)}>
                 {copiedKey === "share" ? (
                   <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />
                 ) : (
                   <ShareNetwork className="h-3.5 w-3.5" weight="duotone" />
                 )}
-                {copiedKey === "share" ? "Copied link" : "Share link"}
+                {copiedKey === "share" ? "Copied" : "Share"}
               </Button>
             )}
           </div>
@@ -383,8 +388,8 @@ export function LiveSplitView({
       )}
 
       {!activeInvoice ? (
-        <div className="rounded-2xl bg-surface p-10 text-center text-sm text-zinc-400 ring-1 ring-white/[0.06]">
-          {loadingState ? "Loading live Stellar Testnet invoices…" : "No invoice selected."}
+        <div className="surface-stage rounded-3xl p-10 text-center text-sm text-zinc-400">
+          No invoice selected.
         </div>
       ) : (
         <div className="space-y-4">
@@ -396,7 +401,7 @@ export function LiveSplitView({
                   aria-haspopup="listbox"
                   aria-expanded={switcherOpen}
                   onClick={() => setSwitcherOpen((v) => !v)}
-                  className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl bg-white/[0.04] px-3 py-1.5 ring-1 ring-white/[0.07] transition-colors hover:bg-white/[0.08]"
+                  className="surface-tile inline-flex cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-2 transition-colors hover:bg-elevated"
                 >
                   <span className="font-mono text-xs text-zinc-400 tabular-nums">
                     #{String(activeInvoice.id)}
@@ -421,7 +426,7 @@ export function LiveSplitView({
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 4, scale: 0.98 }}
                       transition={{ duration: 0.12 }}
-                      className="absolute left-0 top-full z-40 mt-2 max-h-64 w-80 overflow-y-auto rounded-2xl bg-raised p-1.5 shadow-2xl shadow-black/70 ring-1 ring-white/[0.09]"
+                      className="absolute left-0 top-full z-40 mt-2 max-h-64 w-80 overflow-y-auto rounded-2xl bg-elevated/95 p-1.5 shadow-[0_24px_56px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl"
                     >
                       {invoices.map((inv) => {
                         const active = activeInvoice.id === inv.id;
@@ -447,8 +452,8 @@ export function LiveSplitView({
                             }}
                             className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
                               active
-                                ? "bg-white/[0.09] text-white"
-                                : "text-zinc-300 hover:bg-white/[0.05] hover:text-white"
+                                ? "bg-white/[0.1] text-white"
+                                : "text-zinc-300 hover:bg-white/[0.06] hover:text-white"
                             }`}
                           >
                             <span className="flex min-w-0 items-center gap-2">
@@ -483,26 +488,26 @@ export function LiveSplitView({
                 {!isClientMode && <StatusDot status={activeInvoice.status} />}
               </div>
             )}
-            <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-500">
+            <div className="flex flex-wrap items-center gap-2.5 text-xs text-zinc-500">
               {expiryInfo && (
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium ${
                     expiryInfo.expired
                       ? "bg-rose-500/15 text-rose-300"
-                      : "bg-white/[0.04] text-zinc-300"
+                      : "bg-white/[0.05] text-zinc-300"
                   }`}
                 >
                   <Clock className="h-3 w-3" weight="duotone" />
                   {expiryInfo.text}
                 </span>
               )}
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 py-0.5 text-[11px] text-zinc-400">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] text-zinc-300">
                 <Wallet className="h-3 w-3 text-teal-400" weight="duotone" />
                 {signerMode === "freighter"
-                  ? `Freighter ${shortAddr(payerSigner.publicKey, 4, 4)}`
+                  ? shortAddr(payerSigner.publicKey, 4, 4)
                   : "Demo Payer"}
               </span>
-              <span className="font-mono tabular-nums">
+              <span className="font-mono tabular-nums text-zinc-400">
                 {activeInvoice.paymentCount > 0
                   ? `${formatTokenAmount(activeInvoice.totalPaid)} ${tokenInfo.symbol} routed`
                   : activeInvoice.amount === 0n
@@ -512,113 +517,116 @@ export function LiveSplitView({
             </div>
           </div>
 
-          <WeirDiagram
-            muxedAddress={activeInvoice.muxedAddress}
-            invoiceId={activeInvoice.id}
-            amountStroops={activeAmountStroops}
-            tokenSymbol={tokenInfo.symbol}
-            isOpenAmount={activeInvoice.amount === 0n && activeInvoice.status === "Open"}
-            amountInput={openAmountInput}
-            onAmountChange={setOpenAmountInput}
-            splits={activeInvoice.splits}
-            recipientBalances={recipientBalances}
-            deltaStroops={deltaStroops}
-            pulsing={busyFlow !== null}
-            settled={activeInvoice.status === "Paid" || receipt !== null}
-          />
+          <section className="surface-stage rounded-3xl p-5 sm:p-6 space-y-5">
+            <WeirDiagram
+              embedded
+              muxedAddress={activeInvoice.muxedAddress}
+              invoiceId={activeInvoice.id}
+              amountStroops={activeAmountStroops}
+              tokenSymbol={tokenInfo.symbol}
+              isOpenAmount={activeInvoice.amount === 0n && activeInvoice.status === "Open"}
+              amountInput={openAmountInput}
+              onAmountChange={setOpenAmountInput}
+              splits={activeInvoice.splits}
+              recipientBalances={recipientBalances}
+              deltaStroops={deltaStroops}
+              pulsing={busyFlow !== null}
+              settled={activeInvoice.status === "Paid" || receipt !== null}
+            />
 
-          {errorMsg && (
-            <div
-              role="alert"
-              className="rounded-xl bg-rose-500/10 px-4 py-3 text-xs text-rose-200 ring-1 ring-rose-500/20"
-            >
-              {errorMsg}
-            </div>
-          )}
+            {errorMsg && (
+              <div
+                role="alert"
+                className="rounded-xl bg-rose-500/12 px-4 py-3 text-xs text-rose-200"
+              >
+                {errorMsg}
+              </div>
+            )}
 
-          {activeInvoice.status === "Open" && !isExpired ? (
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <Tooltip
-                align="left"
-                content="Flow A (1 tx): pays W… and splits straight to all recipients. Contract holds 0."
-                className="flex-1"
-              >
-                <Button
-                  variant="primary"
-                  size="lg"
-                  className="w-full"
-                  loading={busyFlow === "A"}
-                  disabled={busyFlow !== null}
-                  onClick={() => runFlow("A")}
-                >
-                  <Lightning className="h-4 w-4" weight="duotone" />
-                  {busyFlow === "A"
-                    ? busyStep
-                    : `Pay & Split ${activeAmountStroops > 0n ? formatTokenAmount(activeAmountStroops) : "0"} ${tokenInfo.symbol}`}
-                </Button>
-              </Tooltip>
-              <Tooltip
-                align="center"
-                content="Flow B: sends directly to the W… address without a memo. Merchant settles in Dashboard."
-                className="sm:w-52"
-              >
-                <Button
-                  variant="secondary"
-                  size="lg"
-                  className="w-full"
-                  loading={busyFlow === "B"}
-                  disabled={busyFlow !== null}
-                  onClick={() => runFlow("B")}
-                >
-                  <PaperPlaneTilt className="h-4 w-4" weight="duotone" />
-                  {busyFlow === "B" ? busyStep : "Send Raw W…"}
-                </Button>
-              </Tooltip>
-              {!isClientMode && (
+            {activeInvoice.status === "Open" && !isExpired ? (
+              <div className="flex flex-col gap-2.5 rounded-2xl bg-black/20 p-2 sm:flex-row sm:items-center">
                 <Tooltip
-                  align="right"
-                  content="Copy a stellar-cli command to send this raw W… transfer from your terminal."
+                  align="left"
+                  content="Flow A (1 tx): pays W… and splits straight to all recipients. Contract holds 0."
+                  className="flex-1"
                 >
                   <Button
-                    variant="ghost"
+                    variant="primary"
                     size="lg"
-                    onClick={() => copy("cli", cliCommand)}
+                    className="w-full"
+                    loading={busyFlow === "A"}
+                    disabled={busyFlow !== null}
+                    onClick={() => runFlow("A")}
                   >
-                    {copiedKey === "cli" ? (
-                      <Check className="h-4 w-4 text-teal-400" weight="bold" />
-                    ) : (
-                      <CopySimple className="h-4 w-4" />
-                    )}
-                    {copiedKey === "cli" ? "Copied" : "CLI"}
+                    <SplitFlowIcon className="h-4 w-4" />
+                    {busyFlow === "A"
+                      ? busyStep
+                      : `Pay & Split ${activeAmountStroops > 0n ? formatTokenAmount(activeAmountStroops) : "0"} ${tokenInfo.symbol}`}
                   </Button>
                 </Tooltip>
-              )}
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface px-4 py-3 text-xs text-zinc-400 ring-1 ring-white/[0.06]">
-              <span>
-                {isExpired
-                  ? "This invoice has expired and no longer accepts payments."
-                  : `Fixed invoice already ${activeInvoice.status.toLowerCase()}.`}
-              </span>
-              {!isClientMode && invoices.some((i) => i.status === "Open") && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const openInv = invoices.find((i) => i.status === "Open");
-                    if (openInv) onSelectInvoice(openInv.id);
-                  }}
-                  className="inline-flex cursor-pointer items-center gap-1 font-medium text-teal-300 hover:text-teal-200"
+                <Tooltip
+                  align="center"
+                  content="Flow B: sends directly to the W… address without a memo. Settle permissionlessly anytime."
+                  className="sm:w-52"
                 >
-                  Open live invoice
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          )}
+                  <Button
+                    variant="secondary"
+                    size="lg"
+                    className="w-full"
+                    loading={busyFlow === "B"}
+                    disabled={busyFlow !== null}
+                    onClick={() => runFlow("B")}
+                  >
+                    <MuxNodeIcon className="h-4 w-4 text-teal-300" />
+                    {busyFlow === "B" ? busyStep : "Send Raw W…"}
+                  </Button>
+                </Tooltip>
+                {!isClientMode && (
+                  <Tooltip
+                    align="right"
+                    content="Copy a stellar-cli command to send this raw W… transfer from your terminal."
+                  >
+                    <Button
+                      variant="ghost"
+                      size="lg"
+                      onClick={() => copy("cli", cliCommand)}
+                    >
+                      {copiedKey === "cli" ? (
+                        <Check className="h-4 w-4 text-teal-400" weight="bold" />
+                      ) : (
+                        <TerminalCodeIcon className="h-4 w-4" />
+                      )}
+                      {copiedKey === "cli" ? "Copied" : "CLI"}
+                    </Button>
+                  </Tooltip>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-black/20 px-4 py-3 text-xs text-zinc-400">
+                <span>
+                  {isExpired
+                    ? "This invoice has expired and no longer accepts payments."
+                    : `Fixed invoice already ${activeInvoice.status.toLowerCase()}.`}
+                </span>
+                {!isClientMode && invoices.some((i) => i.status === "Open") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const openInv = invoices.find((i) => i.status === "Open");
+                      if (openInv) onSelectInvoice(openInv.id);
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1 font-medium text-teal-300 hover:text-teal-200"
+                  >
+                    Open live invoice
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
 
           {isClientMode && signerMode === "demo" && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/[0.03] px-4 py-2.5 text-xs text-zinc-400 ring-1 ring-white/[0.06]">
+            <div className="surface-tile flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-3 text-xs text-zinc-400">
               <span>Using auto-funded Testnet demo payer.</span>
               <button
                 type="button"
@@ -637,17 +645,17 @@ export function LiveSplitView({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 6 }}
                 transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                className="flex flex-col gap-3 rounded-2xl bg-teal-500/10 p-4 ring-1 ring-teal-500/25 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-3 rounded-2xl bg-gradient-to-r from-teal-500/18 via-teal-500/10 to-sky-500/10 p-4 shadow-[inset_0_1px_0_rgba(94,234,212,0.22),0_16px_40px_-14px_rgba(20,184,166,0.3)] sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="flex items-center gap-3">
-                  <CheckCircle className="h-5 w-5 shrink-0 text-teal-400" weight="duotone" />
+                  <CheckCircle className="h-5 w-5 shrink-0 text-teal-300" weight="duotone" />
                   <div className="leading-tight">
-                    <div className="text-sm font-medium text-teal-100">
+                    <div className="text-sm font-medium text-teal-50">
                       {receipt.flow === "A"
                         ? `${formatTokenAmount(receipt.amountStroops)} ${receipt.tokenSymbol} split live on Testnet`
                         : `${formatTokenAmount(receipt.amountStroops)} ${receipt.tokenSymbol} deposited to W…`}
                     </div>
-                    <div className="mt-0.5 font-mono text-[11px] text-teal-300/80 tabular-nums">
+                    <div className="mt-0.5 font-mono text-[11px] text-teal-200/80 tabular-nums">
                       Ledger {receipt.ledger} · to_muxed_id {String(receipt.invoiceId)}
                     </div>
                   </div>
@@ -667,7 +675,7 @@ export function LiveSplitView({
                       })
                     }
                   >
-                    <Receipt className="h-3.5 w-3.5" weight="duotone" />
+                    <SealCheck className="h-3.5 w-3.5 text-teal-300" weight="duotone" />
                     Receipt
                   </Button>
                   <AddressChip
@@ -697,9 +705,13 @@ export function LiveSplitView({
             )}
           </AnimatePresence>
 
-          <section className="rounded-2xl bg-surface p-4 ring-1 ring-white/[0.06] sm:p-5">
-            <div className="mb-3 flex items-center justify-between gap-2">
+          <section className="surface-stage rounded-2xl p-4 sm:p-5">
+            <div className="mb-3 flex items-center justify-between gap-2 px-1">
               <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
+                <span className="relative flex h-2 w-2 items-center justify-center">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-teal-400 opacity-50" />
+                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-teal-400" />
+                </span>
                 <Broadcast className="h-4 w-4 text-teal-400" weight="duotone" />
                 <span>Recent on-chain activity</span>
               </div>
@@ -707,7 +719,7 @@ export function LiveSplitView({
                 <button
                   type="button"
                   onClick={onGoToInvoices}
-                  className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-zinc-400 transition-colors hover:text-teal-300"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white/[0.045] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.09] hover:text-teal-300"
                 >
                   Full ledger
                   <ArrowRight className="h-3 w-3" />
@@ -716,32 +728,38 @@ export function LiveSplitView({
             </div>
 
             {recentEvents.length === 0 ? (
-              <p className="py-2 text-xs text-zinc-500">
+              <p className="rounded-xl bg-black/20 px-4 py-3 text-xs text-zinc-500">
                 No on-chain transfers in the last 9,500 ledgers — trigger one above to watch it land live.
               </p>
             ) : (
-              <ul className="divide-y divide-white/[0.05]">
+              <div className="space-y-2">
                 {recentEvents.map((ev) => {
                   const evSymbol = getTokenInfo(ev.tokenId).symbol;
                   const matchingInv = invoices.find((i) => String(i.id) === ev.muxedId);
+                  const relTime = formatRelativeTime(ev.createdAt);
                   return (
-                    <li
+                    <div
                       key={ev.id}
-                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                      className="surface-tile flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs transition-colors hover:bg-elevated"
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="rounded-md bg-white/[0.05] px-1.5 py-0.5 font-mono text-[11px] font-medium text-teal-300 tabular-nums">
+                        <span className="rounded-md bg-teal-500/12 px-1.5 py-0.5 font-mono text-[11px] font-medium text-teal-300 tabular-nums">
                           #{ev.muxedId}
                         </span>
-                        <span className="truncate font-mono text-zinc-400">
+                        <span className="truncate font-mono text-zinc-300">
                           {shortAddr(ev.from, 5, 4)}
                         </span>
-                        <span className="hidden font-mono text-[11px] text-zinc-600 tabular-nums sm:inline">
-                          Ledger {ev.ledger}
+                        <span className="hidden font-mono text-[11px] text-zinc-500 tabular-nums sm:inline">
+                          L{ev.ledger}
                         </span>
+                        {relTime && (
+                          <span className="hidden text-[11px] text-zinc-500 md:inline">
+                            {relTime}
+                          </span>
+                        )}
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
-                        <span className="font-mono font-medium text-emerald-300 tabular-nums">
+                        <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 font-mono text-[11px] font-medium text-emerald-300 tabular-nums">
                           +{formatTokenAmount(ev.amountStroops)} {evSymbol}
                         </span>
                         {matchingInv && (
@@ -757,9 +775,9 @@ export function LiveSplitView({
                                 payer: ev.from,
                               })
                             }
-                            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md bg-white/[0.045] text-zinc-400 transition-colors hover:bg-white/[0.1] hover:text-teal-300"
+                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-white/[0.06] text-zinc-300 transition-colors hover:bg-white/[0.12] hover:text-teal-300"
                           >
-                            <Receipt className="h-3.5 w-3.5" weight="duotone" />
+                            <SealCheck className="h-3.5 w-3.5" weight="duotone" />
                           </button>
                         )}
                         <AddressChip
@@ -769,10 +787,10 @@ export function LiveSplitView({
                           tail={4}
                         />
                       </div>
-                    </li>
+                    </div>
                   );
                 })}
-              </ul>
+              </div>
             )}
           </section>
 

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { BookmarkSimple, GitFork, Plus, RocketLaunch, Sparkle, Trash } from "@phosphor-icons/react";
+import { BookmarkSimple, Plus, RocketLaunch, Sparkle, Trash } from "@phosphor-icons/react";
+import { ContractPrismIcon, SplitFlowIcon } from "./ui/Icons";
 import {
   CONFIG,
   EXPLORER_TX_URL,
@@ -311,9 +312,9 @@ export function DeployStudio({
 
   if (!isOwner) {
     return (
-      <div className="mx-auto flex max-w-lg flex-col items-center rounded-3xl bg-surface px-8 py-14 text-center ring-1 ring-white/[0.06]">
-        <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-500/12 text-teal-400 ring-1 ring-teal-500/20">
-          <GitFork className="h-7 w-7" weight="duotone" />
+      <div className="surface-stage mx-auto flex max-w-lg flex-col items-center rounded-3xl px-8 py-14 text-center">
+        <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-500/14 text-teal-300 shadow-[inset_0_1px_0_rgba(94,234,212,0.2)]">
+          <SplitFlowIcon className="h-7 w-7" />
         </div>
         <h1 className="text-2xl font-semibold tracking-tight text-white">
           Launch your own splitter
@@ -327,7 +328,7 @@ export function DeployStudio({
         </p>
 
         {errorMsg && (
-          <p className="mt-5 w-full rounded-xl bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200 ring-1 ring-rose-500/20">
+          <p className="mt-5 w-full rounded-xl bg-rose-500/12 px-4 py-2.5 text-xs text-rose-200">
             {errorMsg}
           </p>
         )}
@@ -376,7 +377,7 @@ export function DeployStudio({
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-xl bg-rose-500/10 px-4 py-3 text-xs text-rose-200 ring-1 ring-rose-500/20"
+          className="rounded-xl bg-rose-500/12 px-4 py-3 text-xs text-rose-200"
         >
           {errorMsg}
         </div>
@@ -385,11 +386,11 @@ export function DeployStudio({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <form
           onSubmit={handleCreate}
-          className="space-y-4 rounded-2xl bg-surface p-6 ring-1 ring-white/[0.06] lg:col-span-5"
+          className="surface-stage space-y-4 rounded-2xl p-6 lg:col-span-5"
         >
           <div className="space-y-2">
             <label className="block text-xs font-medium text-zinc-400">Asset</label>
-            <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-white/[0.04] p-1 ring-1 ring-white/[0.06]">
+            <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-black/25 p-1">
               {(["XLM", "USDC", "CUSTOM"] as AssetChoice[]).map((choice) => {
                 const active = assetChoice === choice;
                 return (
@@ -506,7 +507,7 @@ export function DeployStudio({
                 {[...BUILTIN_PRESETS, ...customPresets].map((preset) => (
                   <span
                     key={preset.id}
-                    className="inline-flex items-center gap-1 rounded-full bg-white/[0.045] px-2.5 py-1 text-[11px] text-zinc-300 ring-1 ring-white/[0.07]"
+                    className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] text-zinc-300"
                   >
                     <button
                       type="button"
@@ -561,7 +562,7 @@ export function DeployStudio({
             </div>
 
             {splits.map((s, idx) => (
-              <div key={idx} className="space-y-1.5 rounded-xl bg-white/[0.025] p-2.5 ring-1 ring-white/[0.05]">
+              <div key={idx} className="surface-tile space-y-1.5 rounded-xl p-2.5">
                 <div className="flex items-center gap-2">
                   <input
                     className={cn(INPUT_CLASSES, "h-8 min-w-0 flex-1 text-xs")}
@@ -588,22 +589,30 @@ export function DeployStudio({
                       type="button"
                       aria-label="Remove recipient"
                       onClick={() => setSplits(splits.filter((_, i) => i !== idx))}
-                      className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-rose-500/10 hover:text-rose-300"
+                      className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-rose-500/12 hover:text-rose-300"
                     >
                       <Trash className="h-3.5 w-3.5" weight="duotone" />
                     </button>
                   )}
                 </div>
-                <input
-                  className={cn(INPUT_CLASSES, "h-8 w-full font-mono text-[11px]")}
-                  placeholder="G… wallet or C… contract/vault"
-                  value={s.recipient}
-                  onChange={(e) => {
-                    const next = [...splits];
-                    next[idx] = { ...next[idx], recipient: e.target.value };
-                    setSplits(next);
-                  }}
-                />
+                <div className="relative">
+                  <input
+                    className={cn(INPUT_CLASSES, "h-8 w-full font-mono text-[11px]")}
+                    placeholder="G… wallet or C… contract/vault"
+                    value={s.recipient}
+                    onChange={(e) => {
+                      const next = [...splits];
+                      next[idx] = { ...next[idx], recipient: e.target.value };
+                      setSplits(next);
+                    }}
+                  />
+                  {s.recipient.trim().startsWith("C") && (
+                    <span className="pointer-events-none absolute right-2 top-1/2 inline-flex -translate-y-1/2 items-center gap-0.5 rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-medium text-sky-300">
+                      <ContractPrismIcon className="h-2.5 w-2.5" />
+                      C…
+                    </span>
+                  )}
+                </div>
               </div>
             ))}
 

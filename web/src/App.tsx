@@ -19,7 +19,12 @@ import {
   createFreighterSigner,
 } from "./lib/wallet";
 import { LiveSplitView } from "./components/LiveSplitView";
+import { WeirMark } from "./components/ui/Icons";
 import { AddressChip, Button, Tooltip } from "./components/ui/Primitives";
+import { CreateSkeleton, DashboardSkeleton } from "./components/ui/Skeletons";
+
+const DEPRECATED_V1_DEMO =
+  "CBTIV6XCKF2LA3K7SWJMHOI4WYH3SUUQE4FOKMJSIBGHVFTDVVNZE6LQ";
 
 const InvoicesView = lazy(() =>
   import("./components/InvoicesView").then((m) => ({ default: m.InvoicesView }))
@@ -55,9 +60,12 @@ function getOrCreateKeypair(storageKey: string): Keypair {
 
 export default function App() {
   const initialParams = new URLSearchParams(window.location.search);
+  const rawSplitterParam = initialParams.get("splitter");
   const initialSplitter =
-    initialParams.get("splitter") && isValidContractId(initialParams.get("splitter")!)
-      ? initialParams.get("splitter")!
+    rawSplitterParam &&
+    rawSplitterParam !== DEPRECATED_V1_DEMO &&
+    isValidContractId(rawSplitterParam)
+      ? rawSplitterParam
       : CONFIG.demoSplitterContractId;
   const initialInvoiceParam = initialParams.get("invoice");
   const initialClientMode = initialParams.get("mode") === "pay";
@@ -139,6 +147,12 @@ export default function App() {
     },
     []
   );
+
+  useEffect(() => {
+    if (rawSplitterParam === DEPRECATED_V1_DEMO) {
+      syncUrl(CONFIG.demoSplitterContractId, selectedInvoiceId, tab, clientMode);
+    }
+  }, [rawSplitterParam, selectedInvoiceId, tab, clientMode, syncUrl]);
 
   useEffect(() => {
     void (async () => {
@@ -282,30 +296,18 @@ export default function App() {
               }}
               className="flex shrink-0 cursor-pointer items-center gap-2.5"
             >
-              <svg viewBox="0 0 32 32" className="h-7 w-7 shrink-0" aria-hidden="true">
-                <rect width="32" height="32" rx="8" fill="#171a21" />
-                <path
-                  d="M7 16h6c3 0 4-6 8-6h4M13 16c3 0 4 6 8 6h4"
-                  stroke="#14b8a6"
-                  strokeWidth="2.4"
-                  strokeLinecap="round"
-                  fill="none"
-                />
-                <circle cx="7" cy="16" r="2.1" fill="#14b8a6" />
-                <circle cx="25" cy="10" r="1.9" fill="#5eead4" />
-                <circle cx="25" cy="22" r="1.9" fill="#2dd4bf" />
-              </svg>
+              <WeirMark />
               <span className="hidden text-sm font-semibold tracking-tight text-white sm:inline">
                 Splitweir
               </span>
             </button>
 
             {clientMode ? (
-              <span className="rounded-full bg-white/[0.045] px-3 py-1 text-[11px] font-medium text-zinc-300 ring-1 ring-white/[0.06]">
+              <span className="rounded-full bg-white/[0.06] px-3 py-1 text-[11px] font-medium text-zinc-200">
                 Hosted Invoice
               </span>
             ) : (
-              <nav className="flex shrink-0 items-center gap-0.5 rounded-full bg-white/[0.045] p-1 ring-1 ring-white/[0.06] sm:gap-1">
+              <nav className="flex shrink-0 items-center gap-0.5 rounded-full bg-white/[0.05] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] sm:gap-1">
                 {TABS.map((t) => {
                   const active = tab === t.id;
                   return (
@@ -339,7 +341,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setKeysOpen((v) => !v)}
-                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-teal-500/12 px-2.5 font-mono text-xs font-medium text-teal-200 ring-1 ring-teal-500/30 transition-colors hover:bg-teal-500/20 sm:px-3"
+                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-teal-500/14 px-2.5 font-mono text-xs font-medium text-teal-200 transition-colors hover:bg-teal-500/22 sm:px-3"
                 >
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
@@ -369,7 +371,7 @@ export default function App() {
                       type="button"
                       onClick={() => setKeysOpen((v) => !v)}
                       aria-label="Demo Testnet Keys"
-                      className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-white/[0.045] px-2.5 text-xs font-medium text-zinc-300 ring-1 ring-white/[0.07] transition-colors hover:bg-white/[0.09] hover:text-white"
+                      className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-white/[0.05] px-2.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/[0.1] hover:text-white"
                     >
                       <Key className="h-3.5 w-3.5 text-zinc-400" weight="duotone" />
                       <span className="hidden sm:inline">Demo</span>
@@ -385,10 +387,10 @@ export default function App() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 4, scale: 0.98 }}
                     transition={{ duration: 0.14 }}
-                    className="absolute right-0 top-full mt-2 w-72 rounded-2xl bg-raised p-4 shadow-2xl shadow-black/60 ring-1 ring-white/[0.09]"
+                    className="absolute right-0 top-full mt-2 w-72 rounded-2xl bg-elevated/95 p-4 shadow-[0_24px_60px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl"
                   >
                     {freighterError && (
-                      <div className="mb-3 rounded-xl bg-rose-500/10 px-3 py-2 text-[11px] text-rose-200 ring-1 ring-rose-500/20">
+                      <div className="mb-3 rounded-xl bg-rose-500/12 px-3 py-2 text-[11px] text-rose-200">
                         {freighterError}
                       </div>
                     )}
@@ -560,13 +562,7 @@ export default function App() {
               )}
 
               {!clientMode && tab === "invoices" && (
-                <Suspense
-                  fallback={
-                    <div className="mx-auto max-w-4xl rounded-2xl bg-surface p-10 text-center text-sm text-zinc-500 ring-1 ring-white/[0.06]">
-                      Loading dashboard…
-                    </div>
-                  }
-                >
+                <Suspense fallback={<DashboardSkeleton />}>
                   <InvoicesView
                     splitterState={splitterState}
                     activeSplitterId={activeSplitterId}
@@ -604,13 +600,7 @@ export default function App() {
               )}
 
               {!clientMode && tab === "deploy" && (
-                <Suspense
-                  fallback={
-                    <div className="mx-auto max-w-4xl rounded-2xl bg-surface p-10 text-center text-sm text-zinc-500 ring-1 ring-white/[0.06]">
-                      Loading studio…
-                    </div>
-                  }
-                >
+                <Suspense fallback={<CreateSkeleton />}>
                   <DeployStudio
                     splitterState={splitterState}
                     activeSplitterId={activeSplitterId}
@@ -652,7 +642,7 @@ export default function App() {
                 setTab("invoices");
                 syncUrl(activeSplitterId, null, "invoices", false);
               }}
-              className="ml-1 cursor-pointer text-[11px] text-zinc-400 underline decoration-zinc-700 underline-offset-2 transition-colors hover:text-teal-300"
+              className="ml-1 cursor-pointer rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] text-zinc-300 transition-colors hover:bg-white/[0.1] hover:text-teal-300"
             >
               Open Merchant Dashboard
             </button>

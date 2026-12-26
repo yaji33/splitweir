@@ -16,13 +16,13 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-teal-500 text-teal-950 hover:bg-teal-400 active:bg-teal-500/90 shadow-[0_1px_0_rgba(255,255,255,0.2)_inset]",
+    "bg-gradient-to-b from-teal-400 to-teal-500 text-teal-950 font-semibold hover:from-teal-300 hover:to-teal-400 active:scale-[0.99] shadow-[inset_0_1px_0_rgba(255,255,255,0.38),0_10px_28px_-10px_rgba(20,184,166,0.55)]",
   secondary:
-    "bg-white/[0.06] text-zinc-100 ring-1 ring-white/[0.09] hover:bg-white/[0.11] hover:ring-white/[0.16]",
+    "bg-white/[0.065] text-zinc-100 hover:bg-white/[0.11] active:scale-[0.99] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]",
   ghost:
     "bg-transparent text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100",
   danger:
-    "bg-rose-500/10 text-rose-300 ring-1 ring-rose-500/20 hover:bg-rose-500/20",
+    "bg-rose-500/12 text-rose-300 hover:bg-rose-500/20 shadow-[inset_0_1px_0_rgba(251,113,133,0.12)]",
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
@@ -86,7 +86,7 @@ export function AddressChip({
         target="_blank"
         rel="noreferrer"
         className={cn(
-          "inline-flex items-center gap-1 rounded-lg bg-white/[0.045] px-2 py-1 font-mono text-xs text-zinc-300 transition-colors hover:bg-white/[0.1] hover:text-teal-300",
+          "inline-flex items-center gap-1 rounded-lg bg-white/[0.05] px-2.5 py-1 font-mono text-xs text-zinc-300 transition-colors hover:bg-white/[0.1] hover:text-teal-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]",
           className
         )}
       >
@@ -100,7 +100,7 @@ export function AddressChip({
     return (
       <span
         className={cn(
-          "inline-flex items-center rounded-lg bg-white/[0.045] px-2 py-1 font-mono text-xs text-zinc-300",
+          "inline-flex items-center rounded-lg bg-white/[0.05] px-2.5 py-1 font-mono text-xs text-zinc-300",
           className
         )}
       >
@@ -121,7 +121,7 @@ export function AddressChip({
       onClick={handleCopy}
       title={value}
       className={cn(
-        "inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-white/[0.045] px-2 py-1 font-mono text-xs text-zinc-300 transition-colors hover:bg-white/[0.1] hover:text-white",
+        "inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-white/[0.05] px-2.5 py-1 font-mono text-xs text-zinc-300 transition-colors hover:bg-white/[0.1] hover:text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]",
         className
       )}
     >
@@ -138,14 +138,19 @@ export function AddressChip({
 export function StatusDot({ status }: { status: "Open" | "Paid" | "Cancelled" }) {
   const styles =
     status === "Paid"
-      ? { dot: "bg-teal-400", text: "text-teal-300" }
+      ? { dot: "bg-teal-400", text: "text-teal-300", pulse: false }
       : status === "Cancelled"
-      ? { dot: "bg-zinc-500", text: "text-zinc-400" }
-      : { dot: "bg-amber-400", text: "text-amber-300" };
+      ? { dot: "bg-zinc-500", text: "text-zinc-400", pulse: false }
+      : { dot: "bg-amber-400", text: "text-amber-300", pulse: true };
 
   return (
     <span className={cn("inline-flex items-center gap-1.5 text-xs font-medium", styles.text)}>
-      <span className={cn("h-1.5 w-1.5 rounded-full", styles.dot)} />
+      <span className="relative flex h-2 w-2 items-center justify-center">
+        {styles.pulse && (
+          <span className={cn("absolute inline-flex h-full w-full animate-ping rounded-full opacity-50", styles.dot)} />
+        )}
+        <span className={cn("relative inline-flex h-1.5 w-1.5 rounded-full", styles.dot)} />
+      </span>
       {status}
     </span>
   );
@@ -196,7 +201,7 @@ export function Tooltip({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.12 }}
             className={cn(
-              "pointer-events-none absolute z-50 w-56 rounded-xl bg-zinc-950/95 px-3 py-2 text-left text-[11px] font-normal leading-snug text-zinc-200 shadow-2xl shadow-black/70 ring-1 ring-white/15 backdrop-blur-md",
+              "pointer-events-none absolute z-50 w-56 rounded-xl bg-elevated/95 px-3 py-2 text-left text-[11px] font-normal leading-snug text-zinc-200 shadow-[0_18px_40px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-md",
               sideClass,
               alignClass
             )}
@@ -210,4 +215,4 @@ export function Tooltip({
 }
 
 export const INPUT_CLASSES =
-  "h-10 w-full rounded-xl bg-white/[0.04] px-3 text-sm text-zinc-100 ring-1 ring-white/[0.08] placeholder:text-zinc-500 transition-all focus:bg-white/[0.06] focus:outline-none focus:ring-teal-500/70 disabled:opacity-50";
+  "h-10 w-full rounded-xl bg-black/25 px-3 text-sm text-zinc-100 placeholder:text-zinc-500 transition-all shadow-[inset_0_1px_2px_rgba(0,0,0,0.4)] focus:bg-black/35 focus:outline-none focus:shadow-[inset_0_0_0_1.5px_rgba(20,184,166,0.65)] disabled:opacity-50";

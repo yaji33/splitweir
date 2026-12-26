@@ -8,8 +8,9 @@ import {
   DownloadSimple,
   Plus,
   QrCode,
-  Receipt,
   RocketLaunch,
+  SealCheck,
+  Vault,
 } from "@phosphor-icons/react";
 import { QRCodeSVG } from "qrcode.react";
 import {
@@ -36,8 +37,24 @@ import {
 } from "../lib/stellar";
 import { buildInvoicesCsv, downloadCsv } from "../lib/export";
 import { cn } from "../lib/cn";
+import { ContractPrismIcon, SplitFlowIcon } from "./ui/Icons";
 import { AddressChip, Button, INPUT_CLASSES, StatusDot, Tooltip } from "./ui/Primitives";
+import { DashboardSkeleton } from "./ui/Skeletons";
 import { ReceiptModal } from "./ReceiptModal";
+
+const BAR_COLORS = ["#14b8a6", "#38bdf8", "#f59e0b", "#a78bfa", "#fb7185", "#34d399"];
+
+type InvoiceFilter = "all" | "open" | "paid";
+
+function formatRelativeTime(iso: string): string {
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return `${diffSec}s ago`;
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86_400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return `${Math.floor(diffSec / 86_400)}d ago`;
+}
 
 interface InvoicesViewProps {
   splitterState: SplitterState | null;
@@ -77,6 +94,7 @@ export function InvoicesView({
   onEnsureMerchantFunded,
 }: InvoicesViewProps) {
   const isOwner = splitterState?.owner === merchantSigner.publicKey;
+  const [filter, setFilter] = useState<InvoiceFilter>("all");
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; txHash?: string; error?: boolean } | null>(null);
   const [qrId, setQrId] = useState<string | null>(null);
@@ -89,11 +107,24 @@ export function InvoicesView({
     deposit: MuxedDepositEvent;
   } | null>(null);
 
-  const totalCount = splitterState?.invoices.length ?? 0;
-  const openCount = splitterState?.invoices.filter((i) => i.status === "Open").length ?? 0;
+  if (loadingState && !splitterState) {
+    return <DashboardSkeleton />;
+  }
+
+  const allInvoices = splitterState?.invoices ?? [];
+  const totalCount = allInvoices.length;
+  const openCount = allInvoices.filter((i) => i.status === "Open").length;
+  const paidCount = allInvoices.filter((i) => i.status === "Paid").length;
+  const paidRatio = totalCount > 0 ? Math.round((paidCount / totalCount) * 100) : 0;
+
+  const filteredInvoices = allInvoices.filter((inv) => {
+    if (filter === "open") return inv.status === "Open";
+    if (filter === "paid") return inv.status === "Paid";
+    return true;
+  });
 
   const routedBySymbol = new Map<string, bigint>();
-  for (const inv of splitterState?.invoices ?? []) {
+  for (const inv of allInvoices) {
     if (inv.totalPaid > 0n) {
       const sym = getTokenInfo(inv.token).symbol;
       routedBySymbol.set(sym, (routedBySymbol.get(sym) ?? 0n) + inv.totalPaid);
@@ -203,10 +234,10 @@ export function InvoicesView({
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-white">
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-1.5">
+          <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             Dashboard
           </h1>
           <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
@@ -237,7 +268,7 @@ export function InvoicesView({
           <Button
             size="sm"
             variant="ghost"
-            disabled={!splitterState || splitterState.invoices.length === 0}
+            disabled={!splitterState || totalCount === 0}
             onClick={() => {
               if (!splitterState) return;
               const csv = buildInvoicesCsv(activeSplitterId, splitterState.invoices, deposits);
@@ -260,50 +291,92 @@ export function InvoicesView({
         </div>
       </div>
 
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl bg-surface px-4 py-3.5 ring-1 ring-white/[0.06]">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-            Total routed
+      <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+        <div className="surface-stage rounded-2xl p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500">
+              Total routed
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-500/12 text-teal-300">
+              <SplitFlowIcon className="h-4 w-4" />
+            </span>
           </div>
-          <div className="mt-1 truncate font-mono text-xl font-semibold text-white tabular-nums">
+          <div className="mt-2 truncate font-mono text-2xl font-semibold text-white tabular-nums">
             {routedSummary}
           </div>
-        </div>
-        <div className="rounded-2xl bg-surface px-4 py-3.5 ring-1 ring-white/[0.06]">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-            Invoices
-          </div>
-          <div className="mt-1 font-mono text-xl font-semibold text-white tabular-nums">
-            {openCount} <span className="text-xs font-normal text-zinc-500">open / {totalCount} total</span>
+          <div className="mt-1 text-[11px] text-zinc-500">
+            Atomic non-custodial volume
           </div>
         </div>
+
+        <div className="surface-stage rounded-2xl p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500">
+              Invoices
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-500/12 text-sky-300">
+              <SealCheck className="h-4 w-4" weight="duotone" />
+            </span>
+          </div>
+          <div className="mt-2 font-mono text-2xl font-semibold text-white tabular-nums">
+            {openCount}{" "}
+            <span className="text-xs font-normal text-zinc-500">open / {totalCount} total</span>
+          </div>
+          <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-teal-400 to-sky-400 transition-all duration-500"
+              style={{ width: `${paidRatio}%` }}
+            />
+          </div>
+        </div>
+
         <Tooltip
           align="right"
           content="Unsettled Flow B deposits currently sitting in this contract."
           className="w-full"
         >
-          <div className="w-full cursor-help rounded-2xl bg-surface px-4 py-3.5 ring-1 ring-white/[0.06]">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-              Held in contract
+          <div
+            className={cn(
+              "surface-stage w-full cursor-help rounded-2xl p-5",
+              heldEntries.length > 0 &&
+                "bg-gradient-to-br from-teal-500/14 via-surface to-surface shadow-[inset_0_1px_0_rgba(94,234,212,0.22),0_20px_50px_-18px_rgba(20,184,166,0.28)]"
+            )}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500">
+                Held in contract
+              </span>
+              <span
+                className={cn(
+                  "flex h-8 w-8 items-center justify-center rounded-xl",
+                  heldEntries.length > 0
+                    ? "bg-teal-400/18 text-teal-200"
+                    : "bg-white/[0.06] text-zinc-400"
+                )}
+              >
+                <Vault className="h-4 w-4" weight="duotone" />
+              </span>
             </div>
             <div
               className={cn(
-                "mt-1 truncate font-mono text-xl font-semibold tabular-nums",
-                heldEntries.length > 0 ? "text-teal-300" : "text-white"
+                "mt-2 truncate font-mono text-2xl font-semibold tabular-nums",
+                heldEntries.length > 0 ? "text-teal-200" : "text-white"
               )}
             >
               {heldSummary}
             </div>
-            {heldEntries.length > 0 && (
-              <div className="mt-0.5 text-[10px] text-teal-400/80">Ready to settle</div>
-            )}
+            <div className={cn("mt-1 text-[11px]", heldEntries.length > 0 ? "text-teal-300/90" : "text-zinc-500")}>
+              {heldEntries.length > 0 ? "Permissionless settle ready" : "Zero balance held"}
+            </div>
           </div>
         </Tooltip>
       </section>
 
       {!isOwner && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white/[0.03] px-4 py-3 text-xs text-zinc-300 ring-1 ring-white/[0.07]">
-          <span>Viewing read-only splitter. Deploy your own contract to create & settle invoices.</span>
+        <div className="surface-tile flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs text-zinc-300">
+          <span>
+            Viewing public demo splitter — anyone can settle Flow B deposits, or deploy your own to issue invoices.
+          </span>
           <Button size="sm" variant="primary" onClick={onDeployOwn}>
             <RocketLaunch className="h-3.5 w-3.5" weight="duotone" />
             Deploy yours
@@ -313,10 +386,10 @@ export function InvoicesView({
 
       {notice && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs ring-1 ${
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs ${
             notice.error
-              ? "bg-rose-500/10 text-rose-200 ring-rose-500/20"
-              : "bg-teal-500/10 text-teal-100 ring-teal-500/25"
+              ? "bg-rose-500/12 text-rose-200"
+              : "bg-teal-500/14 text-teal-100"
           }`}
         >
           <span>{notice.text}</span>
@@ -326,257 +399,325 @@ export function InvoicesView({
         </div>
       )}
 
-      <section className="overflow-hidden rounded-2xl bg-surface ring-1 ring-white/[0.06]">
-        {!splitterState || splitterState.invoices.length === 0 ? (
-          <p className="p-8 text-center text-sm text-zinc-500">
-            {loadingState ? "Loading invoices…" : "No invoices on this splitter yet."}
-          </p>
-        ) : (
-          <ul className="divide-y divide-white/[0.06]">
-            {splitterState.invoices.map((inv) => {
-              const tokenBal =
-                splitterState.tokenBalances[inv.token] ??
-                (inv.token === CONFIG.nativeXlmSacId ? splitterState.balanceStroops : 0n);
-              const invSymbol = getTokenInfo(inv.token).symbol;
-              const expiry = formatExpiry(inv.expiresAt);
-              const canSettle =
-                inv.status === "Open" &&
-                !(expiry?.expired ?? false) &&
-                tokenBal >= (inv.amount > 0n ? inv.amount : 1n);
-              const showQr = qrId === String(inv.id);
-              const latestDeposit = deposits.find((ev) => ev.muxedId === String(inv.id));
-
-              return (
-                <li key={String(inv.id)} className="px-5 py-4 transition-colors hover:bg-white/[0.02]">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <span className="font-mono text-xs text-zinc-500 tabular-nums">
-                          #{String(inv.id)}
-                        </span>
-                        <span className="text-sm font-medium text-zinc-100">
-                          {inv.memoLabel}
-                        </span>
-                        <StatusDot status={inv.status} />
-                        {expiry && (
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                              expiry.expired
-                                ? "bg-rose-500/15 text-rose-300"
-                                : "bg-white/[0.05] text-zinc-400"
-                            }`}
-                          >
-                            {expiry.text}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <AddressChip value={inv.muxedAddress} head={8} tail={6} />
-                        <button
-                          type="button"
-                          onClick={() => setQrId(showQr ? null : String(inv.id))}
-                          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md bg-white/[0.045] text-zinc-400 hover:bg-white/[0.1] hover:text-teal-300"
-                          aria-label="Toggle QR"
-                        >
-                          <QrCode className="h-3.5 w-3.5" weight="duotone" />
-                        </button>
-                        <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                          {inv.splits.map((s) => bpsToPercent(s.bps)).join(" / ")}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
-                      <span className="mr-1 font-mono text-sm font-semibold text-white tabular-nums">
-                        {inv.amount > 0n
-                          ? `${formatTokenAmount(inv.amount)} ${invSymbol}`
-                          : inv.totalPaid > 0n
-                          ? `${formatTokenAmount(inv.totalPaid)} ${invSymbol}`
-                          : `Open · ${invSymbol}`}
-                      </span>
-                      {latestDeposit && (
-                        <Tooltip align="right" content="Open printable verifiable payment receipt.">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Receipt for #${inv.id}`}
-                            onClick={() =>
-                              setReceiptTarget({ invoice: inv, deposit: latestDeposit })
-                            }
-                          >
-                            <Receipt className="h-3.5 w-3.5" weight="duotone" />
-                          </Button>
-                        </Tooltip>
-                      )}
-                      {canSettle && (
-                        <Tooltip
-                          align="right"
-                          content="Permissionless: anyone can settle a funded Flow B deposit to its locked on-chain recipients."
-                        >
-                          <Button
-                            size="sm"
-                            variant="primary"
-                            loading={busyAction === `settle-${inv.id}`}
-                            disabled={busyAction !== null}
-                            onClick={() => handleSettle(inv)}
-                          >
-                            Settle
-                          </Button>
-                        </Tooltip>
-                      )}
-                      {isOwner && inv.status === "Open" && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          loading={busyAction === `cancel-${inv.id}`}
-                          disabled={busyAction !== null}
-                          onClick={() => handleCancel(inv)}
-                        >
-                          Cancel
-                        </Button>
-                      )}
-                      <Button size="sm" variant="secondary" onClick={() => onOpenInvoice(inv.id)}>
-                        Open
-                        <ArrowRight className="h-3.5 w-3.5" weight="bold" />
-                      </Button>
-                    </div>
-                  </div>
-
-                  <AnimatePresence>
-                    {showQr && (
-                      <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: "auto" }}
-                        exit={{ opacity: 0, height: 0 }}
-                        className="overflow-hidden"
-                      >
-                        <div className="mt-3 flex flex-col items-start gap-4 rounded-xl bg-black/30 p-3.5 sm:flex-row sm:items-center">
-                          <div className="rounded-lg bg-white p-2">
-                            <QRCodeSVG value={inv.muxedAddress} size={84} />
-                          </div>
-                          <p className="break-all font-mono text-[11px] text-zinc-400">
-                            {inv.muxedAddress}
-                          </p>
-                        </div>
-                      </motion.div>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <section className="surface-stage rounded-2xl p-4 sm:p-5 lg:col-span-7">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 px-1">
+            <h2 className="text-sm font-medium text-zinc-100">Invoices</h2>
+            <div className="flex items-center gap-1 rounded-full bg-black/25 p-0.5">
+              {(["all", "open", "paid"] as InvoiceFilter[]).map((item) => {
+                const active = filter === item;
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setFilter(item)}
+                    className={cn(
+                      "cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium capitalize transition-colors",
+                      active ? "bg-white/[0.12] text-white" : "text-zinc-400 hover:text-zinc-200"
                     )}
-                  </AnimatePresence>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      <section className="rounded-2xl bg-surface p-5 ring-1 ring-white/[0.06]">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <Tooltip
-            align="left"
-            content="Protocol 30 SAC transfer events tagging each incoming deposit with its invoice ID."
-          >
-            <div tabIndex={0} className="flex cursor-help items-center gap-2">
-              <Broadcast className="h-4 w-4 text-teal-400" weight="duotone" />
-              <h2 className="text-sm font-medium text-zinc-100">
-                Live to_muxed_id deposits
-              </h2>
+                  >
+                    {item}
+                  </button>
+                );
+              })}
             </div>
-          </Tooltip>
-          <div className="flex items-center gap-2">
-            {isOwner && (
-              <Tooltip
-                align="right"
-                content="Owner safety valve to recover unassigned tokens sent without a valid invoice."
-              >
-                <Button size="sm" variant="ghost" onClick={() => setSweepOpen((v) => !v)}>
-                  <Broom className="h-3.5 w-3.5" weight="duotone" />
-                  Sweep
-                </Button>
-              </Tooltip>
-            )}
-            <Button size="sm" variant="secondary" loading={loadingEvents} onClick={onRefreshEvents}>
-              Scan RPC
-            </Button>
           </div>
-        </div>
 
-        <AnimatePresence>
-          {sweepOpen && isOwner && (
-            <motion.form
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
-              onSubmit={handleSweep}
-              className="mb-4 flex flex-col gap-2 overflow-hidden sm:flex-row"
-            >
-              <select
-                value={sweepToken}
-                onChange={(e) => setSweepToken(e.target.value)}
-                className={cn(INPUT_CLASSES, "w-full font-mono text-xs sm:w-28")}
-              >
-                <option value={CONFIG.nativeXlmSacId}>XLM</option>
-                <option value={CONFIG.testnetUsdcSacId}>USDC</option>
-              </select>
-              <input
-                className={cn(INPUT_CLASSES, "min-w-0 flex-1 font-mono text-xs")}
-                placeholder="G… recovery address"
-                value={sweepRecipient}
-                onChange={(e) => setSweepRecipient(e.target.value)}
-              />
-              <input
-                className={cn(INPUT_CLASSES, "w-full font-mono text-xs tabular-nums sm:w-28")}
-                placeholder="Amount"
-                value={sweepAmount}
-                onChange={(e) => setSweepAmount(e.target.value)}
-              />
-              <Button type="submit" variant="primary" loading={busyAction === "sweep"}>
-                Sweep
-              </Button>
-            </motion.form>
+          {filteredInvoices.length === 0 ? (
+            <p className="rounded-xl bg-black/20 p-8 text-center text-xs text-zinc-500">
+              No {filter === "all" ? "" : `${filter} `}invoices on this splitter yet.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {filteredInvoices.map((inv) => {
+                const tokenBal =
+                  splitterState?.tokenBalances[inv.token] ??
+                  (inv.token === CONFIG.nativeXlmSacId ? splitterState?.balanceStroops ?? 0n : 0n);
+                const invSymbol = getTokenInfo(inv.token).symbol;
+                const expiry = formatExpiry(inv.expiresAt);
+                const canSettle =
+                  inv.status === "Open" &&
+                  !(expiry?.expired ?? false) &&
+                  tokenBal >= (inv.amount > 0n ? inv.amount : 1n);
+                const showQr = qrId === String(inv.id);
+                const latestDeposit = deposits.find((ev) => ev.muxedId === String(inv.id));
+                const hasContractRecipient = inv.splits.some((s) => s.recipient.startsWith("C"));
+
+                return (
+                  <div
+                    key={String(inv.id)}
+                    className="surface-tile rounded-2xl p-4 transition-colors hover:bg-elevated"
+                  >
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs text-zinc-500 tabular-nums">
+                            #{String(inv.id)}
+                          </span>
+                          <span className="text-sm font-medium text-zinc-100">
+                            {inv.memoLabel}
+                          </span>
+                          <StatusDot status={inv.status} />
+                          {hasContractRecipient && (
+                            <span className="inline-flex items-center gap-0.5 rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-sky-300">
+                              <ContractPrismIcon className="h-2.5 w-2.5" />
+                              Nested
+                            </span>
+                          )}
+                          {expiry && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                expiry.expired
+                                  ? "bg-rose-500/15 text-rose-300"
+                                  : "bg-white/[0.06] text-zinc-400"
+                              }`}
+                            >
+                              {expiry.text}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <AddressChip value={inv.muxedAddress} head={7} tail={5} />
+                          <button
+                            type="button"
+                            onClick={() => setQrId(showQr ? null : String(inv.id))}
+                            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12] hover:text-teal-300"
+                            aria-label="Toggle QR"
+                          >
+                            <QrCode className="h-3.5 w-3.5" weight="duotone" />
+                          </button>
+                          <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                            {inv.splits.map((s) => bpsToPercent(s.bps)).join(" / ")}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+                        <span className="font-mono text-sm font-semibold text-white tabular-nums">
+                          {inv.amount > 0n
+                            ? `${formatTokenAmount(inv.amount)} ${invSymbol}`
+                            : inv.totalPaid > 0n
+                            ? `${formatTokenAmount(inv.totalPaid)} ${invSymbol}`
+                            : `Open · ${invSymbol}`}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {latestDeposit && (
+                            <Tooltip align="right" content="Open printable verifiable payment receipt.">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                aria-label={`Receipt for #${inv.id}`}
+                                onClick={() =>
+                                  setReceiptTarget({ invoice: inv, deposit: latestDeposit })
+                                }
+                              >
+                                <SealCheck className="h-3.5 w-3.5 text-teal-300" weight="duotone" />
+                              </Button>
+                            </Tooltip>
+                          )}
+                          {canSettle && (
+                            <Tooltip
+                              align="right"
+                              content="Permissionless: anyone can settle a funded Flow B deposit to its locked on-chain recipients."
+                            >
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                loading={busyAction === `settle-${inv.id}`}
+                                disabled={busyAction !== null}
+                                onClick={() => handleSettle(inv)}
+                              >
+                                Settle
+                              </Button>
+                            </Tooltip>
+                          )}
+                          {isOwner && inv.status === "Open" && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              loading={busyAction === `cancel-${inv.id}`}
+                              disabled={busyAction !== null}
+                              onClick={() => handleCancel(inv)}
+                            >
+                              Cancel
+                            </Button>
+                          )}
+                          <Button size="sm" variant="secondary" onClick={() => onOpenInvoice(inv.id)}>
+                            Open
+                            <ArrowRight className="h-3.5 w-3.5" weight="bold" />
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex h-1.5 w-full overflow-hidden rounded-full bg-black/30">
+                      {inv.splits.map((s, i) => (
+                        <div
+                          key={i}
+                          title={`${s.role?.trim() || shortAddr(s.recipient, 4, 4)} · ${bpsToPercent(s.bps)}`}
+                          style={{
+                            width: `${s.bps / 100}%`,
+                            backgroundColor: BAR_COLORS[i % BAR_COLORS.length],
+                          }}
+                          className="h-full first:rounded-l-full last:rounded-r-full"
+                        />
+                      ))}
+                    </div>
+
+                    <AnimatePresence>
+                      {showQr && (
+                        <motion.div
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: "auto" }}
+                          exit={{ opacity: 0, height: 0 }}
+                          className="overflow-hidden"
+                        >
+                          <div className="mt-3 flex flex-col items-start gap-4 rounded-xl bg-black/30 p-3.5 sm:flex-row sm:items-center">
+                            <div className="rounded-lg bg-white p-2">
+                              <QRCodeSVG value={inv.muxedAddress} size={80} />
+                            </div>
+                            <p className="break-all font-mono text-[11px] text-zinc-400">
+                              {inv.muxedAddress}
+                            </p>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                );
+              })}
+            </div>
           )}
-        </AnimatePresence>
+        </section>
 
-        {eventsError && (
-          <p className="mb-3 rounded-xl bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-            {eventsError}
-          </p>
-        )}
+        <section className="surface-stage rounded-2xl p-4 sm:p-5 lg:col-span-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 px-1">
+            <Tooltip
+              align="left"
+              content="Protocol 30 SAC transfer events tagging each incoming deposit with its invoice ID."
+            >
+              <div tabIndex={0} className="flex cursor-help items-center gap-2">
+                <span className="relative flex h-2 w-2 items-center justify-center">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-teal-400 opacity-50" />
+                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-teal-400" />
+                </span>
+                <Broadcast className="h-4 w-4 text-teal-400" weight="duotone" />
+                <h2 className="text-sm font-medium text-zinc-100">
+                  Live to_muxed_id
+                </h2>
+              </div>
+            </Tooltip>
+            <div className="flex items-center gap-1.5">
+              {isOwner && (
+                <Tooltip
+                  align="right"
+                  content="Owner safety valve to recover unassigned tokens sent without a valid invoice."
+                >
+                  <Button size="sm" variant="ghost" onClick={() => setSweepOpen((v) => !v)}>
+                    <Broom className="h-3.5 w-3.5" weight="duotone" />
+                    Sweep
+                  </Button>
+                </Tooltip>
+              )}
+              <Button size="sm" variant="secondary" loading={loadingEvents} onClick={onRefreshEvents}>
+                Scan
+              </Button>
+            </div>
+          </div>
 
-        {deposits.length === 0 ? (
-          <p className="py-3 text-xs text-zinc-500">
-            {loadingEvents
-              ? "Scanning last 9,500 Testnet ledgers…"
-              : "No recent muxed deposit events in this window."}
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <tbody className="divide-y divide-white/[0.05]">
-                {deposits.map((ev) => (
-                  <tr key={ev.id} className="hover:bg-white/[0.02]">
-                    <td className="py-2.5 pr-3 font-mono font-semibold text-teal-300 tabular-nums">
-                      #{ev.muxedId}
-                    </td>
-                    <td className="py-2.5 pr-3 font-mono text-zinc-400">
-                      {shortAddr(ev.from, 6, 5)}
-                    </td>
-                    <td className="py-2.5 pr-3 text-right font-mono font-medium text-white tabular-nums">
-                      {formatTokenAmount(ev.amountStroops)} {getTokenInfo(ev.tokenId).symbol}
-                    </td>
-                    <td className="py-2.5 text-right">
+          <AnimatePresence>
+            {sweepOpen && isOwner && (
+              <motion.form
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                onSubmit={handleSweep}
+                className="mb-3 space-y-2 overflow-hidden rounded-xl bg-black/25 p-3"
+              >
+                <div className="flex gap-2">
+                  <select
+                    value={sweepToken}
+                    onChange={(e) => setSweepToken(e.target.value)}
+                    className={cn(INPUT_CLASSES, "h-9 w-24 font-mono text-xs")}
+                  >
+                    <option value={CONFIG.nativeXlmSacId}>XLM</option>
+                    <option value={CONFIG.testnetUsdcSacId}>USDC</option>
+                  </select>
+                  <input
+                    className={cn(INPUT_CLASSES, "h-9 flex-1 font-mono text-xs tabular-nums")}
+                    placeholder="Amount"
+                    value={sweepAmount}
+                    onChange={(e) => setSweepAmount(e.target.value)}
+                  />
+                </div>
+                <input
+                  className={cn(INPUT_CLASSES, "h-9 font-mono text-xs")}
+                  placeholder="G… recovery address"
+                  value={sweepRecipient}
+                  onChange={(e) => setSweepRecipient(e.target.value)}
+                />
+                <Button type="submit" size="sm" variant="primary" className="w-full" loading={busyAction === "sweep"}>
+                  Sweep unassigned
+                </Button>
+              </motion.form>
+            )}
+          </AnimatePresence>
+
+          {eventsError && (
+            <p className="mb-3 rounded-xl bg-rose-500/12 px-3 py-2 text-xs text-rose-200">
+              {eventsError}
+            </p>
+          )}
+
+          {deposits.length === 0 ? (
+            <p className="rounded-xl bg-black/20 px-4 py-6 text-center text-xs text-zinc-500">
+              {loadingEvents
+                ? "Scanning last 9,500 Testnet ledgers…"
+                : "No recent muxed deposit events in this window."}
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {deposits.map((ev) => {
+                const relTime = formatRelativeTime(ev.createdAt);
+                return (
+                  <div
+                    key={ev.id}
+                    className="surface-tile flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-xs transition-colors hover:bg-elevated"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-md bg-teal-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-teal-300 tabular-nums">
+                          #{ev.muxedId}
+                        </span>
+                        <span className="truncate font-mono text-[11px] text-zinc-300">
+                          {shortAddr(ev.from, 5, 4)}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                        L{ev.ledger}
+                        {relTime ? ` · ${relTime}` : ""}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <span className="font-mono text-xs font-semibold text-emerald-300 tabular-nums">
+                        +{formatTokenAmount(ev.amountStroops)} {getTokenInfo(ev.tokenId).symbol}
+                      </span>
                       <AddressChip
                         value={ev.txHash}
                         href={EXPLORER_TX_URL(ev.txHash)}
-                        head={5}
+                        head={4}
                         tail={4}
+                        className="px-1.5 py-0.5 text-[10px]"
                       />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
 
       {receiptTarget && (
         <ReceiptModal

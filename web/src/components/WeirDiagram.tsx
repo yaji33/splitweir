@@ -12,6 +12,7 @@ import {
 } from "../lib/config";
 import { cn } from "../lib/cn";
 import type { SplitRule } from "../lib/stellar";
+import { ContractPrismIcon, FlowChevronDownIcon } from "./ui/Icons";
 import { Tooltip } from "./ui/Primitives";
 
 const CHANNEL_COLORS = [
@@ -23,8 +24,18 @@ const CHANNEL_COLORS = [
   "#34d399",
 ];
 
-const RECIPIENT_CARD_HEIGHT = 64;
+const QUICK_AMOUNTS = ["5", "10", "25", "100"];
+const RECIPIENT_CARD_HEIGHT = 68;
 const RECIPIENT_CARD_GAP = 10;
+
+function formatCompactBalance(stroops: bigint): string {
+  const num = Number(stroops) / 10_000_000;
+  if (!Number.isFinite(num)) return formatTokenAmount(stroops);
+  return num.toLocaleString("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+}
 
 interface WeirDiagramProps {
   muxedAddress?: string;
@@ -41,6 +52,7 @@ interface WeirDiagramProps {
   pulsing?: boolean;
   settled?: boolean;
   showQrToggle?: boolean;
+  embedded?: boolean;
   className?: string;
 }
 
@@ -59,11 +71,25 @@ export function WeirDiagram({
   pulsing = false,
   settled = false,
   showQrToggle = true,
+  embedded = false,
   className,
 }: WeirDiagramProps) {
   const [qrOpen, setQrOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const qrWrapRef = useRef<HTMLDivElement>(null);
+
+  const validBpsSum = splits.reduce((a, b) => a + (Number.isFinite(b.bps) ? b.bps : 0), 0);
+  const shares =
+    amountStroops > 0n && validBpsSum === 10_000
+      ? splitShareStroops(amountStroops, splits)
+      : splits.map(() => 0n);
+
+  const copyW = async () => {
+    if (!muxedAddress) return;
+    await navigator.clipboard.writeText(muxedAddress);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1400);
+  };
 
   const downloadQrSvg = () => {
     const svg = qrWrapRef.current?.querySelector("svg");
@@ -80,54 +106,65 @@ export function WeirDiagram({
     URL.revokeObjectURL(url);
   };
 
-  const validBpsSum = splits.reduce((a, b) => a + (Number.isFinite(b.bps) ? b.bps : 0), 0);
-  const shares =
-    amountStroops > 0n && validBpsSum === 10_000
-      ? splitShareStroops(amountStroops, splits)
-      : splits.map(() => 0n);
-
-  const copyW = async () => {
-    if (!muxedAddress) return;
-    await navigator.clipboard.writeText(muxedAddress);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1400);
-  };
-
   const count = Math.max(1, splits.length);
   const svgHeight = count * RECIPIENT_CARD_HEIGHT + (count - 1) * RECIPIENT_CARD_GAP;
   const startY = svgHeight / 2;
+  const streamDuration = pulsing ? 0.72 : settled ? 1.65 : 2.9;
 
   return (
-    <div className={cn("relative rounded-2xl bg-surface p-5 ring-1 ring-white/[0.06] sm:p-6", className)}>
-      <div className="mb-3 hidden items-center md:grid md:grid-cols-[minmax(0,224px)_1fr_minmax(0,268px)]">
-        <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+    <div
+      className={cn(
+        "relative overflow-hidden",
+        !embedded && "surface-stage rounded-3xl p-5 sm:p-6",
+        className
+      )}
+    >
+      <div
+        aria-hidden="true"
+        className="weir-dot-grid pointer-events-none absolute inset-0 opacity-60"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -left-16 top-1/2 h-56 w-56 -translate-y-1/2 rounded-full bg-teal-500/10 blur-3xl transition-opacity duration-500"
+        style={{ opacity: pulsing ? 0.9 : 0.45 }}
+      />
+
+      <div className="relative z-10 mb-3 hidden items-center md:grid md:grid-cols-[minmax(0,228px)_1fr_minmax(0,276px)]">
+        <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-[0.14em] text-zinc-500">
           <span>Deposit in</span>
-          {muxedAddress && <span className="text-teal-400/80">No memo</span>}
+          {muxedAddress && <span className="text-teal-400/90">No memo</span>}
         </div>
         <div className="flex justify-center">
-          <Tooltip content={`Soroban contract splits ${tokenSymbol} by basis points in 1 tx.`}>
-            <span className="cursor-help text-[10px] font-medium uppercase tracking-wider text-zinc-500 underline decoration-dotted decoration-zinc-700 underline-offset-2">
-              Auto-split
+          <Tooltip content={`Soroban contract splits ${tokenSymbol} by basis points in 1 atomic tx.`}>
+            <span className="cursor-help rounded-full bg-white/[0.04] px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.12em] text-zinc-400">
+              {pulsing ? "Routing live" : "Auto-split"}
             </span>
           </Tooltip>
         </div>
-        <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+        <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-[0.14em] text-zinc-500">
           <span>Recipients</span>
           <span>{tokenSymbol}</span>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 items-center gap-5 md:grid-cols-[minmax(0,224px)_1fr_minmax(0,268px)] md:gap-0">
-        <div className="relative z-10 flex flex-col gap-2">
-          <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500 md:hidden">
+      <div className="relative z-10 grid grid-cols-1 items-center gap-4 md:grid-cols-[minmax(0,228px)_1fr_minmax(0,276px)] md:gap-0">
+        <div className="relative flex flex-col gap-2">
+          <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-[0.14em] text-zinc-500 md:hidden">
             <span>Deposit in</span>
-            {muxedAddress && <span className="text-teal-400/80">No memo</span>}
+            {muxedAddress && <span className="text-teal-400/90">No memo</span>}
           </div>
-          <div className="relative flex flex-col gap-3 rounded-2xl bg-raised p-4 ring-1 ring-white/[0.08]">
+          <div className="surface-tile relative flex flex-col gap-3 rounded-2xl p-4">
             <span
               aria-hidden="true"
-              className="absolute -right-1.5 top-1/2 hidden h-2.5 w-2.5 -translate-y-1/2 rounded-full bg-teal-400 ring-2 ring-surface md:block"
-            />
+              className="absolute -right-2 top-1/2 hidden h-3.5 w-3.5 -translate-y-1/2 items-center justify-center rounded-full bg-teal-400/20 md:flex"
+            >
+              <span
+                className={cn(
+                  "h-2 w-2 rounded-full bg-teal-400",
+                  pulsing && "animate-ping"
+                )}
+              />
+            </span>
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400">
                 <Waves className="h-3.5 w-3.5 text-teal-400" weight="duotone" />
@@ -138,7 +175,7 @@ export function WeirDiagram({
                   type="button"
                   onClick={() => setQrOpen((v) => !v)}
                   aria-label="Toggle deposit QR"
-                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-white/[0.05] text-zinc-400 transition-colors hover:bg-white/[0.1] hover:text-teal-300"
+                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-white/[0.06] text-zinc-300 transition-colors hover:bg-white/[0.12] hover:text-teal-300"
                 >
                   <QrCode className="h-4 w-4" weight="duotone" />
                 </button>
@@ -146,17 +183,39 @@ export function WeirDiagram({
             </div>
 
             {isOpenAmount && onAmountChange ? (
-              <div className="flex items-baseline gap-2">
-                <input
-                  value={amountInput}
-                  onChange={(e) => onAmountChange(e.target.value)}
-                  aria-label={`Payment amount in ${tokenSymbol}`}
-                  className="w-full min-w-0 bg-transparent font-mono text-3xl font-semibold tracking-tight text-white tabular-nums outline-none"
-                  placeholder="10"
-                />
-                <span className="shrink-0 text-xs font-semibold tracking-wide text-zinc-400">
-                  {tokenSymbol}
-                </span>
+              <div className="space-y-2.5">
+                <div className="flex items-baseline gap-2">
+                  <input
+                    value={amountInput}
+                    onChange={(e) => onAmountChange(e.target.value)}
+                    aria-label={`Payment amount in ${tokenSymbol}`}
+                    className="w-full min-w-0 bg-transparent font-mono text-3xl font-semibold tracking-tight text-white tabular-nums outline-none"
+                    placeholder="10"
+                  />
+                  <span className="shrink-0 text-xs font-semibold tracking-wide text-zinc-400">
+                    {tokenSymbol}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {QUICK_AMOUNTS.map((val) => {
+                    const selected = amountInput.trim() === val;
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => onAmountChange(val)}
+                        className={cn(
+                          "flex-1 cursor-pointer rounded-md py-1 font-mono text-[10px] font-medium tabular-nums transition-colors",
+                          selected
+                            ? "bg-teal-500/20 text-teal-200"
+                            : "bg-white/[0.045] text-zinc-400 hover:bg-white/[0.09] hover:text-zinc-100"
+                        )}
+                      >
+                        {val}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             ) : (
               <div className="flex items-baseline gap-2">
@@ -179,7 +238,7 @@ export function WeirDiagram({
                   type="button"
                   onClick={copyW}
                   aria-label={`Copy muxed address ${muxedAddress}`}
-                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg bg-black/30 px-2.5 py-1.5 font-mono text-[11px] text-teal-300 transition-colors hover:bg-black/50"
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg bg-black/30 px-2.5 py-1.5 font-mono text-[11px] text-teal-300 transition-colors hover:bg-black/45"
                 >
                   <span className="truncate">{shortAddr(muxedAddress, 8, 6)}</span>
                   {copied ? (
@@ -195,19 +254,39 @@ export function WeirDiagram({
 
         <div className="hidden md:block">
           <svg
-            viewBox={`0 0 240 ${svgHeight}`}
+            viewBox={`0 0 260 ${svgHeight}`}
             preserveAspectRatio="none"
             className="block h-full w-full overflow-visible"
             style={{ height: svgHeight }}
             aria-hidden="true"
           >
+            <defs>
+              {splits.map((_, idx) => {
+                const color = CHANNEL_COLORS[idx % CHANNEL_COLORS.length];
+                return (
+                  <linearGradient
+                    key={idx}
+                    id={`weir-grad-${idx}`}
+                    x1="0%"
+                    y1="0%"
+                    x2="100%"
+                    y2="0%"
+                  >
+                    <stop offset="0%" stopColor="#2dd4bf" stopOpacity="0.95" />
+                    <stop offset="45%" stopColor={color} stopOpacity="0.9" />
+                    <stop offset="100%" stopColor={color} stopOpacity="1" />
+                  </linearGradient>
+                );
+              })}
+            </defs>
+
             {splits.map((s, idx) => {
               const targetY =
                 idx * (RECIPIENT_CARD_HEIGHT + RECIPIENT_CARD_GAP) + RECIPIENT_CARD_HEIGHT / 2;
               const color = CHANNEL_COLORS[idx % CHANNEL_COLORS.length];
-              const d = `M 0 ${startY} C 96 ${startY}, 144 ${targetY}, 240 ${targetY}`;
+              const d = `M 0 ${startY} C 104 ${startY}, 156 ${targetY}, 260 ${targetY}`;
               const ratio = validBpsSum > 0 ? s.bps / validBpsSum : 1 / count;
-              const strokeWidth = Math.max(1.75, Math.min(5, 1.5 + ratio * 4.2));
+              const strokeWidth = Math.max(1.75, Math.min(4.75, 1.5 + ratio * 4));
 
               return (
                 <g key={idx}>
@@ -215,44 +294,71 @@ export function WeirDiagram({
                     d={d}
                     fill="none"
                     stroke={color}
-                    strokeOpacity={pulsing || settled ? 0.55 : 0.28}
+                    strokeOpacity={pulsing ? 0.28 : 0.1}
+                    strokeWidth={strokeWidth + 6}
+                    strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={`url(#weir-grad-${idx})`}
+                    strokeOpacity={pulsing || settled ? 0.52 : 0.28}
                     strokeWidth={strokeWidth}
                     strokeLinecap="round"
                     vectorEffect="non-scaling-stroke"
                   />
-                  {(pulsing || settled) && (
-                    <motion.path
-                      d={d}
-                      fill="none"
-                      stroke={color}
-                      strokeWidth={strokeWidth}
-                      strokeLinecap="round"
-                      vectorEffect="non-scaling-stroke"
-                      initial={{ pathLength: 0.28, pathOffset: 0, opacity: 0.95 }}
-                      animate={{
-                        pathOffset: [0, 1],
-                        opacity: pulsing ? [0.2, 1, 0.2] : [0.4, 0.9, 0.4],
-                      }}
-                      transition={{
-                        duration: pulsing ? 0.95 : 2.6,
-                        repeat: Infinity,
-                        ease: "easeInOut",
-                        delay: idx * 0.14,
-                      }}
-                    />
-                  )}
+                  <motion.path
+                    d={d}
+                    fill="none"
+                    stroke={`url(#weir-grad-${idx})`}
+                    strokeWidth={pulsing ? strokeWidth + 1.2 : strokeWidth}
+                    strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
+                    initial={{ pathLength: 0.18, pathOffset: 0, opacity: 0 }}
+                    animate={{
+                      pathOffset: [0, 1],
+                      opacity: pulsing ? [0, 1, 1, 0] : [0, 0.85, 0.85, 0],
+                    }}
+                    transition={{
+                      duration: streamDuration,
+                      repeat: Infinity,
+                      ease: "linear",
+                      delay: idx * 0.22,
+                    }}
+                  />
+                  <motion.path
+                    d={d}
+                    fill="none"
+                    stroke="#ffffff"
+                    strokeOpacity={pulsing ? 0.9 : 0.55}
+                    strokeWidth={Math.max(1.2, strokeWidth * 0.45)}
+                    strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
+                    initial={{ pathLength: 0.06, pathOffset: 0, opacity: 0 }}
+                    animate={{
+                      pathOffset: [0, 1],
+                      opacity: pulsing ? [0, 1, 0] : [0, 0.7, 0],
+                    }}
+                    transition={{
+                      duration: streamDuration,
+                      repeat: Infinity,
+                      ease: "linear",
+                      delay: idx * 0.22 + streamDuration * 0.48,
+                    }}
+                  />
                 </g>
               );
             })}
           </svg>
         </div>
 
-        <div className="flex flex-col gap-2.5 md:hidden">
-          <div className="mx-auto h-4 w-px bg-gradient-to-b from-teal-500/60 to-transparent" />
+        <div className="flex justify-center md:hidden">
+          <FlowChevronDownIcon className={cn(pulsing && "animate-pulse")} />
         </div>
 
-        <div className="relative z-10 flex flex-col gap-2">
-          <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500 md:hidden">
+        <div className="relative flex flex-col gap-2">
+          <div className="flex items-center justify-between px-1 text-[10px] font-medium uppercase tracking-[0.14em] text-zinc-500 md:hidden">
             <span>Recipients</span>
             <span>{tokenSymbol}</span>
           </div>
@@ -277,12 +383,18 @@ export function WeirDiagram({
                 <motion.div
                   key={`${idx}-${s.recipient}`}
                   layout
-                  className="relative flex h-[64px] items-center justify-between gap-3 rounded-xl bg-raised px-3.5 ring-1 ring-white/[0.06]"
+                  className={cn(
+                    "surface-tile relative flex h-[68px] items-center justify-between gap-3 rounded-xl px-3.5 transition-transform duration-200",
+                    delta > 0n && "shadow-[inset_0_0_0_1px_rgba(45,212,191,0.45),0_12px_30px_-10px_rgba(20,184,166,0.35)]"
+                  )}
                 >
                   <span
                     aria-hidden="true"
-                    className="absolute -left-1.5 top-1/2 hidden h-2.5 w-2.5 -translate-y-1/2 rounded-full ring-2 ring-surface md:block"
-                    style={{ backgroundColor: color }}
+                    className="absolute -left-1.5 top-1/2 hidden h-2.5 w-2.5 -translate-y-1/2 rounded-full md:block"
+                    style={{
+                      backgroundColor: color,
+                      boxShadow: `0 0 12px ${color}`,
+                    }}
                   />
                   <div className="flex min-w-0 items-center gap-2.5">
                     <span
@@ -297,7 +409,8 @@ export function WeirDiagram({
                               {role}
                             </span>
                             {isContract && (
-                              <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-sky-300">
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-sky-300">
+                                <ContractPrismIcon className="h-2.5 w-2.5" />
                                 Contract
                               </span>
                             )}
@@ -320,7 +433,8 @@ export function WeirDiagram({
                         ) : (
                           <div className="flex items-center gap-1.5 truncate font-mono text-xs text-zinc-200">
                             {isContract && (
-                              <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 font-sans text-[9px] font-medium uppercase tracking-wide text-sky-300">
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-sky-500/15 px-1.5 py-0.5 font-sans text-[9px] font-medium uppercase tracking-wide text-sky-300">
+                                <ContractPrismIcon className="h-2.5 w-2.5" />
                                 Contract
                               </span>
                             )}
@@ -339,31 +453,30 @@ export function WeirDiagram({
                           </div>
                         )}
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1 font-mono text-[10px] text-zinc-500 tabular-nums">
-                        <span>{bpsToPercent(s.bps)}</span>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-zinc-500 tabular-nums">
+                        <span className="text-zinc-400">{bpsToPercent(s.bps)}</span>
                         {idx === 0 && (
-                          <>
-                            <span>·</span>
-                            <Tooltip
-                              align="center"
-                              content="Receives any 1-stroop rounding remainder so zero dust stays in the contract."
+                          <Tooltip
+                            align="center"
+                            content="Receives any 1-stroop rounding remainder so zero dust stays in the contract."
+                          >
+                            <span
+                              tabIndex={0}
+                              className="cursor-help rounded bg-teal-400/10 px-1.5 py-0.5 font-sans text-[9px] font-medium text-teal-300/90"
                             >
-                              <span
-                                tabIndex={0}
-                                className="cursor-help underline decoration-dotted decoration-zinc-600 underline-offset-2"
-                              >
-                                primary
-                              </span>
-                            </Tooltip>
-                          </>
+                              primary
+                            </span>
+                          </Tooltip>
                         )}
                         {liveBal !== undefined && liveBal !== null && (
-                          <>
-                            <span>·</span>
-                            <span className="text-zinc-400">
-                              {formatTokenAmount(liveBal)} bal
+                          <Tooltip
+                            align="center"
+                            content={`Exact balance: ${formatTokenAmount(liveBal)} ${tokenSymbol}`}
+                          >
+                            <span className="cursor-help text-zinc-500">
+                              {formatCompactBalance(liveBal)} bal
                             </span>
-                          </>
+                          </Tooltip>
                         )}
                       </div>
                     </div>
@@ -377,11 +490,11 @@ export function WeirDiagram({
                     <AnimatePresence>
                       {delta > 0n && (
                         <motion.span
-                          initial={{ opacity: 0, y: 4, scale: 0.92 }}
+                          initial={{ opacity: 0, y: 4, scale: 0.9 }}
                           animate={{ opacity: 1, y: 0, scale: 1 }}
                           exit={{ opacity: 0, y: -4 }}
-                          transition={{ duration: 0.18 }}
-                          className="mt-0.5 rounded-full bg-teal-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-teal-300 tabular-nums"
+                          transition={{ type: "spring", stiffness: 420, damping: 28 }}
+                          className="mt-0.5 rounded-full bg-teal-400/18 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-teal-200 tabular-nums"
                         >
                           +{formatTokenAmount(delta)}
                         </motion.span>
@@ -401,14 +514,14 @@ export function WeirDiagram({
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden"
+            className="relative z-10 overflow-hidden"
           >
-            <div className="mt-5 flex flex-col items-start gap-4 rounded-xl bg-black/30 p-4 sm:flex-row sm:items-center">
-              <div ref={qrWrapRef} className="rounded-xl bg-white p-2">
+            <div className="mt-5 flex flex-col items-start gap-4 rounded-2xl bg-black/30 p-4 sm:flex-row sm:items-center">
+              <div ref={qrWrapRef} className="rounded-xl bg-white p-2 shadow-lg shadow-black/40">
                 <QRCodeSVG value={muxedAddress} size={96} />
               </div>
               <div className="min-w-0 flex-1 space-y-2">
-                <div className="text-xs font-medium text-zinc-300">
+                <div className="text-xs font-medium text-zinc-200">
                   CAP-84 deposit address · no memo
                 </div>
                 <p className="break-all font-mono text-[11px] leading-relaxed text-zinc-400">
@@ -417,7 +530,7 @@ export function WeirDiagram({
                 <button
                   type="button"
                   onClick={downloadQrSvg}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-zinc-200 ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.12] hover:text-teal-300"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-white/[0.07] px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition-colors hover:bg-white/[0.12] hover:text-teal-300"
                 >
                   <DownloadSimple className="h-3.5 w-3.5" weight="bold" />
                   Download SVG
