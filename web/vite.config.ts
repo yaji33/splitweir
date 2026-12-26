@@ -20,6 +20,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           react: ["react", "react-dom"],
+          motion: ["motion"],
           stellar: ["@stellar/stellar-sdk", "buffer"],
         },
       },

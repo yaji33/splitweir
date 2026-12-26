@@ -10,12 +10,15 @@
     "test": "node --test tests/stellar.test.mjs"
   },
   "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
     "@stellar/stellar-sdk": "17.4.0",
     "buffer": "^6.0.3",
-    "lucide-react": "^0.475.0",
+    "clsx": "^2.1.1",
+    "motion": "^15.0.3",
     "qrcode.react": "^4.2.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.0",

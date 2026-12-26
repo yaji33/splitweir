@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Keypair } from "@stellar/stellar-sdk";
-import { ChevronDown, ChevronUp, KeyRound, RefreshCw } from "lucide-react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { Key, Wallet } from "@phosphor-icons/react";
 import { CONFIG, EXPLORER_CONTRACT_URL, shortAddr } from "./lib/config";
 import {
   type MuxedDepositEvent,
@@ -11,11 +12,21 @@ import {
   fundWithFriendbot,
   isValidContractId,
 } from "./lib/stellar";
-import { MerchantStudio } from "./components/MerchantStudio";
-import { CheckoutSheet } from "./components/CheckoutSheet";
+import { LiveSplitView } from "./components/LiveSplitView";
+import { InvoicesView } from "./components/InvoicesView";
+import { DeployStudio } from "./components/DeployStudio";
+import { AddressChip, Button } from "./components/ui/Primitives";
 
-const STORAGE_MERCHANT = "muxpay_demo_merchant_seed";
-const STORAGE_PAYER = "muxpay_demo_payer_seed";
+const STORAGE_MERCHANT = "splitweir_demo_merchant_seed";
+const STORAGE_PAYER = "splitweir_demo_payer_seed";
+
+type ViewTab = "live" | "invoices" | "deploy";
+
+const TABS: { id: ViewTab; label: string }[] = [
+  { id: "live", label: "Try Live" },
+  { id: "invoices", label: "Invoices" },
+  { id: "deploy", label: "Deploy" },
+];
 
 function getOrCreateKeypair(storageKey: string): Keypair {
   try {
@@ -39,15 +50,13 @@ export default function App() {
       : CONFIG.demoSplitterContractId;
   const initialInvoiceParam = initialParams.get("invoice");
 
-  const [tab, setTab] = useState<"studio" | "checkout">(
-    initialInvoiceParam ? "checkout" : "studio"
-  );
+  const [tab, setTab] = useState<ViewTab>("live");
   const [activeSplitterId, setActiveSplitterId] = useState(initialSplitter);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<bigint | null>(() => {
     if (initialInvoiceParam && /^\d+$/.test(initialInvoiceParam)) {
       return BigInt(initialInvoiceParam);
     }
-    return null;
+    return CONFIG.defaultOpenInvoiceId;
   });
 
   const [merchantKp, setMerchantKp] = useState<Keypair>(() =>
@@ -68,10 +77,10 @@ export default function App() {
   const [loadingEvents, setLoadingEvents] = useState(false);
 
   const syncUrl = useCallback(
-    (splitterId: string, invoiceId: bigint | null, view: "studio" | "checkout") => {
+    (splitterId: string, invoiceId: bigint | null, view: ViewTab) => {
       const url = new URL(window.location.href);
       url.searchParams.set("splitter", splitterId);
-      if (view === "checkout" && invoiceId !== null) {
+      if (view === "live" && invoiceId !== null) {
         url.searchParams.set("invoice", String(invoiceId));
       } else {
         url.searchParams.delete("invoice");
@@ -99,7 +108,8 @@ export default function App() {
         if (prev !== null && next.invoices.some((i) => i.id === prev)) {
           return prev;
         }
-        return next.invoices[0]?.id ?? null;
+        const firstOpen = next.invoices.find((i) => i.status === "Open");
+        return firstOpen?.id ?? next.invoices[0]?.id ?? null;
       });
     } catch {
       setSplitterState(null);
@@ -174,197 +184,235 @@ export default function App() {
     setPayerBalance("Unfunded");
   };
 
-  const selectedInvoice =
+  const activeInvoice =
     splitterState?.invoices.find((i) => i.id === selectedInvoiceId) ?? null;
 
   return (
-    <div className="min-h-screen bg-parchment text-ink">
-      <header className="border-b border-hairline bg-sheet">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-ink text-xs font-bold text-white font-mono">
-              W
-            </div>
-            <div className="leading-tight">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold tracking-tight text-ink">
-                  MuxPay
-                </span>
-                <span className="rounded-full bg-linen px-2 py-0.5 text-[11px] font-medium text-ink-muted">
-                  Testnet · Protocol 30
-                </span>
-              </div>
-              <p className="text-[11px] text-ink-subtle">
-                Memo-free CAP-84 invoice links &amp; auto-split router
-              </p>
-            </div>
-          </div>
-
-          <nav className="flex items-center gap-1 rounded-full bg-linen p-1">
+    <MotionConfig reducedMotion="user">
+      <div className="flex min-h-screen flex-col">
+        <header className="sticky top-0 z-30 bg-obsidian/80 backdrop-blur-md overflow-x-clip">
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-4 sm:gap-3 sm:px-6">
             <button
               type="button"
               onClick={() => {
-                setTab("studio");
-                syncUrl(activeSplitterId, null, "studio");
+                setTab("live");
+                syncUrl(activeSplitterId, selectedInvoiceId, "live");
               }}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                tab === "studio"
-                  ? "bg-sheet text-ink border border-hairline"
-                  : "text-ink-muted hover:text-ink"
-              }`}
+              className="flex shrink-0 cursor-pointer items-center gap-2.5"
             >
-              Merchant Studio
+              <svg
+                viewBox="0 0 32 32"
+                className="h-7 w-7 shrink-0"
+                aria-hidden="true"
+              >
+                <rect width="32" height="32" rx="8" fill="#171a21" />
+                <path
+                  d="M7 16h6c3 0 4-6 8-6h4M13 16c3 0 4 6 8 6h4"
+                  stroke="#14b8a6"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+                <circle cx="7" cy="16" r="2.1" fill="#14b8a6" />
+                <circle cx="25" cy="10" r="1.9" fill="#5eead4" />
+                <circle cx="25" cy="22" r="1.9" fill="#2dd4bf" />
+              </svg>
+              <span className="hidden text-sm font-semibold tracking-tight text-white sm:inline">
+                Splitweir
+              </span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTab("checkout");
-                syncUrl(activeSplitterId, selectedInvoiceId, "checkout");
-              }}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                tab === "checkout"
-                  ? "bg-sheet text-ink border border-hairline"
-                  : "text-ink-muted hover:text-ink"
-              }`}
-            >
-              Checkout
-            </button>
-          </nav>
 
-          <button
-            type="button"
-            onClick={() => setKeysOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-hairline-strong px-3 py-1.5 text-xs font-medium text-ink hover:bg-linen cursor-pointer"
-          >
-            <KeyRound className="h-3.5 w-3.5 text-emerald-ink" strokeWidth={1.75} />
-            Demo Keys
-            {keysOpen ? (
-              <ChevronUp className="h-3.5 w-3.5 text-ink-muted" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5 text-ink-muted" />
-            )}
-          </button>
-        </div>
+            <nav className="flex shrink-0 items-center gap-0.5 rounded-full bg-white/[0.045] p-1 ring-1 ring-white/[0.06] sm:gap-1">
+              {TABS.map((t) => {
+                const active = tab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setTab(t.id);
+                      syncUrl(activeSplitterId, selectedInvoiceId, t.id);
+                    }}
+                    className={`relative whitespace-nowrap cursor-pointer rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3.5 ${
+                      active ? "text-white" : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="active-nav-pill"
+                        transition={{ type: "spring", stiffness: 450, damping: 36 }}
+                        className="absolute inset-0 rounded-full bg-white/[0.11]"
+                      />
+                    )}
+                    <span className="relative z-10">{t.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
 
-        {keysOpen && (
-          <div className="border-t border-hairline bg-parchment px-4 py-3 sm:px-6">
-            <div className="mx-auto flex max-w-6xl flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 sm:gap-6">
-                <div>
-                  <span className="font-medium text-ink">
-                    Demo Merchant (sessionStorage)
-                  </span>
-                  <div className="mt-0.5 flex items-center gap-2 font-mono text-ink-muted tabular-nums">
-                    <span>{shortAddr(merchantKp.publicKey(), 7, 6)}</span>
-                    <strong className="text-ink">
-                      {merchantBalance === "Unfunded" || merchantBalance === "Unavailable"
-                        ? merchantBalance
-                        : `${merchantBalance} XLM`}
-                    </strong>
-                  </div>
-                </div>
-                <div>
-                  <span className="font-medium text-ink">
-                    Demo Payer (sessionStorage)
-                  </span>
-                  <div className="mt-0.5 flex items-center gap-2 font-mono text-ink-muted tabular-nums">
-                    <span>{shortAddr(payerKp.publicKey(), 7, 6)}</span>
-                    <strong className="text-ink">
-                      {payerBalance === "Unfunded" || payerBalance === "Unavailable"
-                        ? payerBalance
-                        : `${payerBalance} XLM`}
-                    </strong>
-                  </div>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={fundingKeys}
-                  onClick={handleFundBoth}
-                  className="btn-primary py-1.5 text-xs"
-                >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 ${fundingKeys ? "animate-spin" : ""}`}
-                  />
-                  {fundingKeys ? "Funding…" : "Fund via Friendbot"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetKeys}
-                  className="btn-secondary py-1.5 text-xs"
-                >
-                  Reset Keys
-                </button>
-              </div>
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setKeysOpen((v) => !v)}
+                aria-label="Session Testnet Keys"
+                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-white/[0.045] px-2.5 text-xs font-medium text-zinc-300 ring-1 ring-white/[0.07] transition-colors hover:bg-white/[0.09] hover:text-white sm:px-3"
+              >
+                <Key className="h-3.5 w-3.5 text-teal-400" weight="duotone" />
+                <span className="hidden sm:inline">Keys</span>
+              </button>
+
+              <AnimatePresence>
+                {keysOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                    transition={{ duration: 0.14 }}
+                    className="absolute right-0 mt-2 w-72 rounded-2xl bg-raised p-4 shadow-2xl shadow-black/60 ring-1 ring-white/[0.09]"
+                  >
+                    <div className="mb-3 flex items-center gap-2 text-xs font-medium text-zinc-200">
+                      <Wallet className="h-3.5 w-3.5 text-teal-400" weight="duotone" />
+                      Session Testnet Keys
+                    </div>
+                    <div className="space-y-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-zinc-400">Merchant</span>
+                        <span className="font-mono text-zinc-200 tabular-nums">
+                          {merchantBalance === "Unfunded" || merchantBalance === "Unavailable"
+                            ? merchantBalance
+                            : `${merchantBalance} XLM`}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[11px] text-zinc-500">
+                        {shortAddr(merchantKp.publicKey(), 8, 6)}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className="text-zinc-400">Payer</span>
+                        <span className="font-mono text-zinc-200 tabular-nums">
+                          {payerBalance === "Unfunded" || payerBalance === "Unavailable"
+                            ? payerBalance
+                            : `${payerBalance} XLM`}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[11px] text-zinc-500">
+                        {shortAddr(payerKp.publicKey(), 8, 6)}
+                      </div>
+                    </div>
+                    <div className="mt-4 flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        className="flex-1"
+                        loading={fundingKeys}
+                        onClick={handleFundBoth}
+                      >
+                        Fund both
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={handleResetKeys}>
+                        Reset
+                      </Button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </div>
-        )}
-      </header>
+        </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        {tab === "studio" ? (
-          <MerchantStudio
-            splitterState={splitterState}
-            activeSplitterId={activeSplitterId}
-            merchantKeypair={merchantKp}
-            payerPublicKey={payerKp.publicKey()}
-            deposits={deposits}
-            eventsError={eventsError}
-            loadingState={loadingState}
-            loadingEvents={loadingEvents}
-            onSelectSplitter={(id) => {
-              setActiveSplitterId(id);
-              syncUrl(id, null, "studio");
-            }}
-            onOpenCheckout={(id) => {
-              setSelectedInvoiceId(id);
-              setTab("checkout");
-              syncUrl(activeSplitterId, id, "checkout");
-            }}
-            onRefresh={async () => {
-              await Promise.all([refreshState(), refreshBalances()]);
-            }}
-            onRefreshEvents={refreshEvents}
-            onEnsureMerchantFunded={ensureMerchantFunded}
-          />
-        ) : (
-          <CheckoutSheet
-            splitterId={activeSplitterId}
-            invoice={selectedInvoice}
-            payerKeypair={payerKp}
-            onBackToStudio={() => {
-              setTab("studio");
-              syncUrl(activeSplitterId, null, "studio");
-            }}
-            onPaymentComplete={async () => {
-              await Promise.all([
-                refreshState(),
-                refreshEvents(),
-                refreshBalances(),
-              ]);
-            }}
-            onEnsurePayerFunded={ensurePayerFunded}
-          />
-        )}
-      </main>
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-16 pt-8 sm:px-6 sm:pt-12">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={tab}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.16, ease: "easeOut" }}
+            >
+              {tab === "live" && (
+                <LiveSplitView
+                  splitterId={activeSplitterId}
+                  invoices={splitterState?.invoices ?? []}
+                  activeInvoice={activeInvoice}
+                  payerKeypair={payerKp}
+                  loadingState={loadingState}
+                  onSelectInvoice={(id) => {
+                    setSelectedInvoiceId(id);
+                    syncUrl(activeSplitterId, id, "live");
+                  }}
+                  onGoToInvoices={() => {
+                    setTab("invoices");
+                    syncUrl(activeSplitterId, null, "invoices");
+                  }}
+                  onPaymentComplete={async () => {
+                    await Promise.all([
+                      refreshState(),
+                      refreshEvents(),
+                      refreshBalances(),
+                    ]);
+                  }}
+                  onEnsurePayerFunded={ensurePayerFunded}
+                />
+              )}
 
-      <footer className="border-t border-hairline px-4 py-6 text-center text-xs text-ink-subtle sm:px-6">
-        Non-custodial Stellar Testnet demo using CAP-84{" "}
-        <code className="font-mono text-ink-muted">W…</code> muxed contract
-        addresses. Ephemeral demo keys live in browser{" "}
-        <code className="font-mono text-ink-muted">sessionStorage</code> only.
-        Factory:{" "}
-        <a
-          href={EXPLORER_CONTRACT_URL(CONFIG.factoryContractId)}
-          target="_blank"
-          rel="noreferrer"
-          className="font-mono text-ink-muted underline hover:text-emerald-ink"
-        >
-          {shortAddr(CONFIG.factoryContractId, 6, 5)}
-        </a>
-        .
-      </footer>
-    </div>
+              {tab === "invoices" && (
+                <InvoicesView
+                  splitterState={splitterState}
+                  activeSplitterId={activeSplitterId}
+                  merchantKeypair={merchantKp}
+                  deposits={deposits}
+                  eventsError={eventsError}
+                  loadingState={loadingState}
+                  loadingEvents={loadingEvents}
+                  onOpenInvoice={(id) => {
+                    setSelectedInvoiceId(id);
+                    setTab("live");
+                    syncUrl(activeSplitterId, id, "live");
+                  }}
+                  onSelectSplitter={(id) => {
+                    setActiveSplitterId(id);
+                    syncUrl(id, null, "invoices");
+                  }}
+                  onRefresh={async () => {
+                    await Promise.all([refreshState(), refreshBalances()]);
+                  }}
+                  onRefreshEvents={refreshEvents}
+                  onEnsureMerchantFunded={ensureMerchantFunded}
+                />
+              )}
+
+              {tab === "deploy" && (
+                <DeployStudio
+                  splitterState={splitterState}
+                  activeSplitterId={activeSplitterId}
+                  merchantKeypair={merchantKp}
+                  payerPublicKey={payerKp.publicKey()}
+                  onSelectSplitter={(id) => {
+                    setActiveSplitterId(id);
+                    syncUrl(id, null, "deploy");
+                  }}
+                  onInvoiceCreated={async (id) => {
+                    await Promise.all([refreshState(), refreshBalances()]);
+                    setSelectedInvoiceId(id);
+                    setTab("live");
+                    syncUrl(activeSplitterId, id, "live");
+                  }}
+                  onEnsureMerchantFunded={ensureMerchantFunded}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+
+        <footer className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-center gap-2 px-4 py-6 text-[11px] text-zinc-500">
+          <span>Stellar Testnet · Protocol 30 CAP-84 · Non-custodial</span>
+          <AddressChip
+            value={CONFIG.factoryContractId}
+            label={`Factory ${shortAddr(CONFIG.factoryContractId, 5, 4)}`}
+            href={EXPLORER_CONTRACT_URL(CONFIG.factoryContractId)}
+            className="text-[11px]"
+          />
+        </footer>
+      </div>
+    </MotionConfig>
   );
 }
