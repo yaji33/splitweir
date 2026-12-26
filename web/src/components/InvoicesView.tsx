@@ -29,7 +29,7 @@ import {
   sweepUnassigned,
 } from "../lib/stellar";
 import { cn } from "../lib/cn";
-import { AddressChip, Button, INPUT_CLASSES, StatusDot } from "./ui/Primitives";
+import { AddressChip, Button, INPUT_CLASSES, StatusDot, Tooltip } from "./ui/Primitives";
 
 interface InvoicesViewProps {
   splitterState: SplitterState | null;
@@ -154,9 +154,17 @@ export function InvoicesView({
                   label={`Owner ${shortAddr(splitterState.owner, 4, 4)}`}
                   href={EXPLORER_ACCOUNT_URL(splitterState.owner)}
                 />
-                <span className="rounded-lg bg-white/[0.045] px-2 py-1 font-mono text-xs text-zinc-200 tabular-nums">
-                  {stroopsToXlm(splitterState.balanceStroops)} XLM held
-                </span>
+                <Tooltip
+                  align="left"
+                  content="Unsettled Flow B deposits currently sitting in this contract."
+                >
+                  <span
+                    tabIndex={0}
+                    className="cursor-help rounded-lg bg-white/[0.045] px-2 py-1 font-mono text-xs text-zinc-200 tabular-nums"
+                  >
+                    {stroopsToXlm(splitterState.balanceStroops)} XLM held
+                  </span>
+                </Tooltip>
               </>
             )}
           </div>
@@ -246,15 +254,20 @@ export function InvoicesView({
                           : "Open"}
                       </span>
                       {canSettle && (
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          loading={busyAction === `settle-${inv.id}`}
-                          disabled={busyAction !== null}
-                          onClick={() => handleSettle(inv)}
+                        <Tooltip
+                          align="right"
+                          content="Split the held Flow B deposit out to this invoice's recipients."
                         >
-                          Settle
-                        </Button>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            loading={busyAction === `settle-${inv.id}`}
+                            disabled={busyAction !== null}
+                            onClick={() => handleSettle(inv)}
+                          >
+                            Settle
+                          </Button>
+                        </Tooltip>
                       )}
                       {isOwner && inv.status === "Open" && (
                         <Button
@@ -302,18 +315,28 @@ export function InvoicesView({
 
       <section className="rounded-2xl bg-surface p-5 ring-1 ring-white/[0.06]">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Broadcast className="h-4 w-4 text-teal-400" weight="duotone" />
-            <h2 className="text-sm font-medium text-zinc-100">
-              Live to_muxed_id deposits
-            </h2>
-          </div>
+          <Tooltip
+            align="left"
+            content="Protocol 30 SAC transfer events tagging each incoming deposit with its invoice ID."
+          >
+            <div tabIndex={0} className="flex cursor-help items-center gap-2">
+              <Broadcast className="h-4 w-4 text-teal-400" weight="duotone" />
+              <h2 className="text-sm font-medium text-zinc-100">
+                Live to_muxed_id deposits
+              </h2>
+            </div>
+          </Tooltip>
           <div className="flex items-center gap-2">
             {isOwner && (
-              <Button size="sm" variant="ghost" onClick={() => setSweepOpen((v) => !v)}>
-                <Broom className="h-3.5 w-3.5" weight="duotone" />
-                Sweep
-              </Button>
+              <Tooltip
+                align="right"
+                content="Owner safety valve to recover unassigned tokens sent without a valid invoice."
+              >
+                <Button size="sm" variant="ghost" onClick={() => setSweepOpen((v) => !v)}>
+                  <Broom className="h-3.5 w-3.5" weight="duotone" />
+                  Sweep
+                </Button>
+              </Tooltip>
             )}
             <Button size="sm" variant="secondary" loading={loadingEvents} onClick={onRefreshEvents}>
               Scan RPC

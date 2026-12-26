@@ -23,7 +23,7 @@ import {
   payInvoiceFlowA,
   sendDirectDepositFlowB,
 } from "../lib/stellar";
-import { AddressChip, Button, StatusDot } from "./ui/Primitives";
+import { AddressChip, Button, StatusDot, Tooltip } from "./ui/Primitives";
 import { WeirDiagram } from "./WeirDiagram";
 
 interface LiveSplitViewProps {
@@ -141,12 +141,17 @@ export function LiveSplitView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <AddressChip
-            value={splitterId}
-            href={EXPLORER_CONTRACT_URL(splitterId)}
-            head={6}
-            tail={5}
-          />
+          <Tooltip
+            align="right"
+            content="View this MerchantSplitter contract on Stellar Expert."
+          >
+            <AddressChip
+              value={splitterId}
+              href={EXPLORER_CONTRACT_URL(splitterId)}
+              head={6}
+              tail={5}
+            />
+          </Tooltip>
           {activeInvoice && (
             <Button
               size="sm"
@@ -237,42 +242,59 @@ export function LiveSplitView({
 
           {activeInvoice.status === "Open" ? (
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <Button
-                variant="primary"
-                size="lg"
+              <Tooltip
+                align="left"
+                content="Flow A (1 tx): pays W… and splits XLM straight to all recipients. 0 held."
                 className="flex-1"
-                loading={busyFlow === "A"}
-                disabled={busyFlow !== null}
-                onClick={() => runFlow("A")}
               >
-                <Lightning className="h-4 w-4" weight="duotone" />
-                {busyFlow === "A"
-                  ? busyStep
-                  : `Split ${activeAmountStroops > 0n ? stroopsToXlm(activeAmountStroops) : "0"} XLM Live`}
-              </Button>
-              <Button
-                variant="secondary"
-                size="lg"
+                <Button
+                  variant="primary"
+                  size="lg"
+                  className="w-full"
+                  loading={busyFlow === "A"}
+                  disabled={busyFlow !== null}
+                  onClick={() => runFlow("A")}
+                >
+                  <Lightning className="h-4 w-4" weight="duotone" />
+                  {busyFlow === "A"
+                    ? busyStep
+                    : `Split ${activeAmountStroops > 0n ? stroopsToXlm(activeAmountStroops) : "0"} XLM Live`}
+                </Button>
+              </Tooltip>
+              <Tooltip
+                align="center"
+                content="Flow B: simulates a memo-free wallet transfer to W…. Owner settles in Invoices."
                 className="sm:w-52"
-                loading={busyFlow === "B"}
-                disabled={busyFlow !== null}
-                onClick={() => runFlow("B")}
               >
-                <PaperPlaneTilt className="h-4 w-4" weight="duotone" />
-                {busyFlow === "B" ? busyStep : "Send Raw W…"}
-              </Button>
-              <Button
-                variant="ghost"
-                size="lg"
-                onClick={() => copy("cli", cliCommand)}
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  className="w-full"
+                  loading={busyFlow === "B"}
+                  disabled={busyFlow !== null}
+                  onClick={() => runFlow("B")}
+                >
+                  <PaperPlaneTilt className="h-4 w-4" weight="duotone" />
+                  {busyFlow === "B" ? busyStep : "Send Raw W…"}
+                </Button>
+              </Tooltip>
+              <Tooltip
+                align="right"
+                content="Copy a stellar-cli command to send this raw W… transfer from your terminal."
               >
-                {copiedKey === "cli" ? (
-                  <Check className="h-4 w-4 text-teal-400" weight="bold" />
-                ) : (
-                  <CopySimple className="h-4 w-4" />
-                )}
-                CLI
-              </Button>
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  onClick={() => copy("cli", cliCommand)}
+                >
+                  {copiedKey === "cli" ? (
+                    <Check className="h-4 w-4 text-teal-400" weight="bold" />
+                  ) : (
+                    <CopySimple className="h-4 w-4" />
+                  )}
+                  {copiedKey === "cli" ? "Copied" : "CLI"}
+                </Button>
+              </Tooltip>
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface px-4 py-3 text-xs text-zinc-400 ring-1 ring-white/[0.06]">

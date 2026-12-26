@@ -1,4 +1,5 @@
 import { type ButtonHTMLAttributes, type ReactNode, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { ArrowUpRight, Check, CircleNotch, CopySimple } from "@phosphor-icons/react";
 import { cn } from "../../lib/cn";
 import { shortAddr } from "../../lib/config";
@@ -146,6 +147,64 @@ export function StatusDot({ status }: { status: "Open" | "Paid" | "Cancelled" })
     <span className={cn("inline-flex items-center gap-1.5 text-xs font-medium", styles.text)}>
       <span className={cn("h-1.5 w-1.5 rounded-full", styles.dot)} />
       {status}
+    </span>
+  );
+}
+
+export function Tooltip({
+  content,
+  align = "center",
+  side = "top",
+  className,
+  children,
+}: {
+  content: string;
+  align?: "left" | "center" | "right";
+  side?: "top" | "bottom";
+  className?: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+
+  if (!content) {
+    return <span className={cn("inline-flex", className)}>{children}</span>;
+  }
+
+  const sideClass = side === "top" ? "bottom-full mb-2" : "top-full mt-2";
+  const alignClass =
+    align === "left"
+      ? "left-0"
+      : align === "right"
+      ? "right-0"
+      : "left-1/2 -translate-x-1/2";
+
+  return (
+    <span
+      className={cn("relative inline-flex", className)}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onFocus={() => setOpen(true)}
+      onBlur={() => setOpen(false)}
+    >
+      {children}
+      <AnimatePresence>
+        {open && (
+          <motion.span
+            role="tooltip"
+            initial={{ opacity: 0, y: side === "top" ? 4 : -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.12 }}
+            className={cn(
+              "pointer-events-none absolute z-50 w-56 rounded-xl bg-zinc-950/95 px-3 py-2 text-left text-[11px] font-normal leading-snug text-zinc-200 shadow-2xl shadow-black/70 ring-1 ring-white/15 backdrop-blur-md",
+              sideClass,
+              alignClass
+            )}
+          >
+            {content}
+          </motion.span>
+        )}
+      </AnimatePresence>
     </span>
   );
 }

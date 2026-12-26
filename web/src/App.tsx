@@ -15,7 +15,7 @@ import {
 import { LiveSplitView } from "./components/LiveSplitView";
 import { InvoicesView } from "./components/InvoicesView";
 import { DeployStudio } from "./components/DeployStudio";
-import { AddressChip, Button } from "./components/ui/Primitives";
+import { AddressChip, Button, Tooltip } from "./components/ui/Primitives";
 
 const STORAGE_MERCHANT = "splitweir_demo_merchant_seed";
 const STORAGE_PAYER = "splitweir_demo_payer_seed";
@@ -251,15 +251,21 @@ export default function App() {
             </nav>
 
             <div className="relative shrink-0">
-              <button
-                type="button"
-                onClick={() => setKeysOpen((v) => !v)}
-                aria-label="Session Testnet Keys"
-                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-white/[0.045] px-2.5 text-xs font-medium text-zinc-300 ring-1 ring-white/[0.07] transition-colors hover:bg-white/[0.09] hover:text-white sm:px-3"
+              <Tooltip
+                align="right"
+                side="bottom"
+                content={keysOpen ? "" : "Auto-funded Testnet wallets stored in this browser tab only."}
               >
-                <Key className="h-3.5 w-3.5 text-teal-400" weight="duotone" />
-                <span className="hidden sm:inline">Keys</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setKeysOpen((v) => !v)}
+                  aria-label="Session Testnet Keys"
+                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-white/[0.045] px-2.5 text-xs font-medium text-zinc-300 ring-1 ring-white/[0.07] transition-colors hover:bg-white/[0.09] hover:text-white sm:px-3"
+                >
+                  <Key className="h-3.5 w-3.5 text-teal-400" weight="duotone" />
+                  <span className="hidden sm:inline">Keys</span>
+                </button>
+              </Tooltip>
 
               <AnimatePresence>
                 {keysOpen && (
