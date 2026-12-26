@@ -1,4 +1,4 @@
-import { bpsToPercent, formatTokenAmount, getTokenInfo } from "./config";
+import { bpsToPercent, formatTokenAmount, getTokenInfo } from "./config.ts";
 import type { InvoiceRecord, MuxedDepositEvent } from "./stellar";
 
 export function sanitizeCsvCell(raw: string): string {

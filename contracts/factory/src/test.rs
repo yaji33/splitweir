@@ -81,3 +81,54 @@ fn test_factory_deploys_merchant_and_executes_flow_a() {
     assert_eq!(inv.total_paid, 10_000);
     assert_eq!(inv.payment_count, 1);
 }
+
+#[test]
+fn test_factory_same_salt_different_owners_isolated() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let wasm_hash = env.deployer().upload_contract_wasm(splitter_wasm::WASM);
+    let factory_id = env.register(SplitweirFactory, (wasm_hash,));
+    let factory = SplitweirFactoryClient::new(&env, &factory_id);
+
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    let salt = BytesN::from_array(&env, &[9u8; 32]);
+
+    let alice_splitter = factory.deploy_merchant(&alice, &salt);
+    let bob_splitter = factory.deploy_merchant(&bob, &salt);
+
+    assert_ne!(alice_splitter, bob_splitter);
+    assert_eq!(factory.total_deployed(), 2);
+}
+
+#[test]
+fn test_factory_duplicate_owner_salt_fails() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let wasm_hash = env.deployer().upload_contract_wasm(splitter_wasm::WASM);
+    let factory_id = env.register(SplitweirFactory, (wasm_hash,));
+    let factory = SplitweirFactoryClient::new(&env, &factory_id);
+
+    let alice = Address::generate(&env);
+    let salt = BytesN::from_array(&env, &[5u8; 32]);
+
+    let _ = factory.deploy_merchant(&alice, &salt);
+    assert!(factory.try_deploy_merchant(&alice, &salt).is_err());
+    assert_eq!(factory.total_deployed(), 1);
+}
+
+#[test]
+fn test_factory_unauthorized_deploy_fails() {
+    let env = Env::default();
+
+    let wasm_hash = env.deployer().upload_contract_wasm(splitter_wasm::WASM);
+    let factory_id = env.register(SplitweirFactory, (wasm_hash,));
+    let factory = SplitweirFactoryClient::new(&env, &factory_id);
+
+    let alice = Address::generate(&env);
+    let salt = BytesN::from_array(&env, &[3u8; 32]);
+
+    assert!(factory.try_deploy_merchant(&alice, &salt).is_err());
+}

@@ -15,6 +15,7 @@ import {
   isValidContractId,
   isValidStellarAddress,
 } from "../lib/stellar";
+import { validateSplitDrafts } from "../lib/validation";
 import { cn } from "../lib/cn";
 import { AddressChip, Button, INPUT_CLASSES } from "./ui/Primitives";
 import { WeirDiagram } from "./WeirDiagram";
@@ -248,20 +249,14 @@ export function DeployStudio({
       setErrorMsg("Enter a valid C… token contract ID.");
       return;
     }
-    if (totalBps !== 10_000) {
-      setErrorMsg(`Splits must total 100% (currently ${bpsToPercent(totalBps)}).`);
+    const splitError = validateSplitDrafts(
+      splits.map((s, idx) => ({ recipient: s.recipient, bps: parsedBps[idx] })),
+      activeSplitterId,
+      isValidStellarAddress
+    );
+    if (splitError) {
+      setErrorMsg(splitError);
       return;
-    }
-    for (const s of splits) {
-      const addr = s.recipient.trim();
-      if (!isValidStellarAddress(addr)) {
-        setErrorMsg("Every recipient must be a valid G… wallet or C… contract ID.");
-        return;
-      }
-      if (addr === activeSplitterId) {
-        setErrorMsg("A splitter cannot route funds to itself.");
-        return;
-      }
     }
 
     let amountStroops = 0n;

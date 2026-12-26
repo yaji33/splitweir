@@ -1,21 +1,20 @@
+const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
+
 export const CONFIG = {
-  network: import.meta.env.VITE_STELLAR_NETWORK || "TESTNET",
-  rpcUrl:
-    import.meta.env.VITE_STELLAR_RPC_URL ||
-    "https://soroban-testnet.stellar.org",
+  network: env.VITE_STELLAR_NETWORK || "TESTNET",
+  rpcUrl: env.VITE_STELLAR_RPC_URL || "https://soroban-testnet.stellar.org",
   horizonUrl: "https://horizon-testnet.stellar.org",
   friendbotUrl: "https://friendbot.stellar.org",
   networkPassphrase:
-    import.meta.env.VITE_STELLAR_NETWORK_PASSPHRASE ||
-    "Test SDF Network ; September 2015",
+    env.VITE_STELLAR_NETWORK_PASSPHRASE || "Test SDF Network ; September 2015",
   factoryContractId:
-    import.meta.env.VITE_FACTORY_CONTRACT_ID ||
+    env.VITE_FACTORY_CONTRACT_ID ||
     "CC4Y5BXAAZDYEJMECK3YBN5GRSTM3CFFXTU6S7OW2OG7C3UQ55UGDX6B",
   demoSplitterContractId:
-    import.meta.env.VITE_DEMO_SPLITTER_CONTRACT_ID ||
+    env.VITE_DEMO_SPLITTER_CONTRACT_ID ||
     "CBTIV6XCKF2LA3K7SWJMHOI4WYH3SUUQE4FOKMJSIBGHVFTDVVNZE6LQ",
   nativeXlmSacId:
-    import.meta.env.VITE_NATIVE_XLM_SAC_ID ||
+    env.VITE_NATIVE_XLM_SAC_ID ||
     "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
   testnetUsdcIssuer:
     "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
@@ -106,6 +105,15 @@ export function splitShareStroops(
   splits: { bps: number }[]
 ): bigint[] {
   if (splits.length === 0 || amount <= 0n) return splits.map(() => 0n);
+  let totalBps = 0;
+  for (const s of splits) {
+    if (!Number.isInteger(s.bps) || s.bps <= 0) {
+      return splits.map(() => 0n);
+    }
+    totalBps += s.bps;
+  }
+  if (totalBps !== 10_000) return splits.map(() => 0n);
+
   const shares = new Array<bigint>(splits.length).fill(0n);
   let nonPrimarySum = 0n;
   for (let i = 1; i < splits.length; i++) {

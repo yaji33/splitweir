@@ -362,3 +362,338 @@ fn test_validation_rejects_bad_splits_and_wrong_dest() {
     );
     assert_eq!(splitter.list_invoice_ids().len(), 1);
 }
+
+#[test]
+fn test_unauthorized_owner_actions_fail() {
+    let env = Env::default();
+    let token_admin = Address::generate(&env);
+    let owner = Address::generate(&env);
+    let recovery = Address::generate(&env);
+    let (token_addr, _, _) = setup_token(&env, &token_admin);
+    let (_, splitter) = setup_splitter(&env, &owner);
+
+    let splits = Vec::from_array(
+        &env,
+        [SplitRule {
+            recipient: owner.clone(),
+            bps: 10_000,
+        }],
+    );
+
+    assert!(splitter
+        .try_create_invoice(&1, &token_addr, &100, &splits, &String::from_str(&env, "x"))
+        .is_err());
+    assert!(splitter.try_cancel_invoice(&1).is_err());
+    assert!(splitter.try_settle_deposit(&1, &100).is_err());
+    assert!(splitter.try_sweep_unassigned(&token_addr, &recovery, &100).is_err());
+}
+
+#[test]
+fn test_unauthorized_payer_fails() {
+    let env = Env::default();
+    let token_admin = Address::generate(&env);
+    let owner = Address::generate(&env);
+    let payer = Address::generate(&env);
+    let (token_addr, _, token_admin_client) = setup_token(&env, &token_admin);
+    let (splitter_addr, splitter) = setup_splitter(&env, &owner);
+
+    {
+        env.mock_all_auths();
+        token_admin_client.mint(&payer, &500);
+        let splits = Vec::from_array(
+            &env,
+            [SplitRule {
+                recipient: owner.clone(),
+                bps: 10_000,
+            }],
+        );
+        splitter.create_invoice(&77, &token_addr, &500, &splits, &String::from_str(&env, "auth"));
+    }
+
+    env.mock_auths(&[]);
+    let muxed_dest = MuxedAddress::new(splitter_addr, 77);
+    assert!(splitter
+        .try_pay_invoice(&payer, &muxed_dest, &token_addr, &500)
+        .is_err());
+}
+
+#[test]
+fn test_max_splits_boundary_10_ok_11_fails() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let token_admin = Address::generate(&env);
+    let owner = Address::generate(&env);
+    let payer = Address::generate(&env);
+    let (token_addr, token_client, token_admin_client) = setup_token(&env, &token_admin);
+    let (splitter_addr, splitter) = setup_splitter(&env, &owner);
+
+    token_admin_client.mint(&payer, &10_000);
+
+    let mut ten: Vec<SplitRule> = Vec::new(&env);
+    for _ in 0..10 {
+        ten.push_back(SplitRule {
+            recipient: Address::generate(&env),
+            bps: 1_000,
+        });
+    }
+    splitter.create_invoice(&10, &token_addr, &10_000, &ten, &String::from_str(&env, "ten"));
+
+    let muxed_dest = MuxedAddress::new(splitter_addr.clone(), 10);
+    splitter.pay_invoice(&payer, &muxed_dest, &token_addr, &10_000);
+    assert_eq!(token_client.balance(&splitter_addr), 0);
+    for i in 0..10 {
+        assert_eq!(token_client.balance(&ten.get(i).unwrap().recipient), 1_000);
+    }
+
+    let mut eleven: Vec<SplitRule> = Vec::new(&env);
+    for _ in 0..9 {
+        eleven.push_back(SplitRule {
+            recipient: Address::generate(&env),
+            bps: 1_000,
+        });
+    }
+    eleven.push_back(SplitRule {
+        recipient: Address::generate(&env),
+        bps: 500,
+    });
+    eleven.push_back(SplitRule {
+        recipient: Address::generate(&env),
+        bps: 500,
+    });
+
+    assert_eq!(
+        splitter.try_create_invoice(
+            &11,
+            &token_addr,
+            &10_000,
+            &eleven,
+            &String::from_str(&env, "eleven"),
+        ),
+        Err(Ok(SplitweirError::InvalidSplits))
+    );
+}
+
+#[test]
+fn test_one_stroop_dust_conservation() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let token_admin = Address::generate(&env);
+    let primary = Address::generate(&env);
+    let second = Address::generate(&env);
+    let third = Address::generate(&env);
+    let payer = Address::generate(&env);
+    let (token_addr, token_client, token_admin_client) = setup_token(&env, &token_admin);
+    let (splitter_addr, splitter) = setup_splitter(&env, &primary);
+
+    token_admin_client.mint(&payer, &1);
+
+    let splits = Vec::from_array(
+        &env,
+        [
+            SplitRule {
+                recipient: primary.clone(),
+                bps: 3334,
+            },
+            SplitRule {
+                recipient: second.clone(),
+                bps: 3333,
+            },
+            SplitRule {
+                recipient: third.clone(),
+                bps: 3333,
+            },
+        ],
+    );
+
+    splitter.create_invoice(&1, &token_addr, &1, &splits, &String::from_str(&env, "dust"));
+    let muxed_dest = MuxedAddress::new(splitter_addr.clone(), 1);
+    splitter.pay_invoice(&payer, &muxed_dest, &token_addr, &1);
+
+    assert_eq!(token_client.balance(&primary), 1);
+    assert_eq!(token_client.balance(&second), 0);
+    assert_eq!(token_client.balance(&third), 0);
+    assert_eq!(token_client.balance(&splitter_addr), 0);
+}
+
+#[test]
+fn test_arithmetic_overflow_returns_error() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let token_admin = Address::generate(&env);
+    let owner = Address::generate(&env);
+    let other = Address::generate(&env);
+    let payer = Address::generate(&env);
+    let (token_addr, _, token_admin_client) = setup_token(&env, &token_admin);
+    let (splitter_addr, splitter) = setup_splitter(&env, &owner);
+
+    token_admin_client.mint(&payer, &i128::MAX);
+
+    let splits = Vec::from_array(
+        &env,
+        [
+            SplitRule {
+                recipient: owner.clone(),
+                bps: 5_000,
+            },
+            SplitRule {
+                recipient: other,
+                bps: 5_000,
+            },
+        ],
+    );
+
+    splitter.create_invoice(&1, &token_addr, &0, &splits, &String::from_str(&env, "ovf"));
+    let muxed_dest = MuxedAddress::new(splitter_addr, 1);
+    assert_eq!(
+        splitter.try_pay_invoice(&payer, &muxed_dest, &token_addr, &i128::MAX),
+        Err(Ok(SplitweirError::ArithmeticOverflow))
+    );
+}
+
+#[test]
+fn test_negative_and_zero_amounts_rejected() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let token_admin = Address::generate(&env);
+    let owner = Address::generate(&env);
+    let payer = Address::generate(&env);
+    let (token_addr, _, token_admin_client) = setup_token(&env, &token_admin);
+    let (splitter_addr, splitter) = setup_splitter(&env, &owner);
+
+    token_admin_client.mint(&payer, &1_000);
+    let splits = Vec::from_array(
+        &env,
+        [SplitRule {
+            recipient: owner.clone(),
+            bps: 10_000,
+        }],
+    );
+
+    assert_eq!(
+        splitter.try_create_invoice(&1, &token_addr, &-10, &splits, &String::from_str(&env, "neg")),
+        Err(Ok(SplitweirError::InvalidAmount))
+    );
+
+    splitter.create_invoice(&2, &token_addr, &0, &splits, &String::from_str(&env, "open"));
+    let muxed_dest = MuxedAddress::new(splitter_addr.clone(), 2);
+    assert_eq!(
+        splitter.try_pay_invoice(&payer, &muxed_dest, &token_addr, &0),
+        Err(Ok(SplitweirError::InvalidAmount))
+    );
+    assert_eq!(
+        splitter.try_pay_invoice(&payer, &muxed_dest, &token_addr, &-1),
+        Err(Ok(SplitweirError::InvalidAmount))
+    );
+
+    assert_eq!(
+        splitter.try_sweep_unassigned(&token_addr, &owner, &0),
+        Err(Ok(SplitweirError::InvalidAmount))
+    );
+    assert_eq!(
+        splitter.try_sweep_unassigned(&token_addr, &owner, &-5),
+        Err(Ok(SplitweirError::InvalidAmount))
+    );
+    assert_eq!(
+        splitter.try_sweep_unassigned(&token_addr, &splitter_addr, &10),
+        Err(Ok(SplitweirError::WrongDestination))
+    );
+    assert_eq!(
+        splitter.try_sweep_unassigned(&token_addr, &owner, &10),
+        Err(Ok(SplitweirError::InsufficientBalance))
+    );
+}
+
+#[test]
+fn test_missing_invoice_and_paid_cancel_rejected() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let token_admin = Address::generate(&env);
+    let owner = Address::generate(&env);
+    let payer = Address::generate(&env);
+    let (token_addr, token_client, token_admin_client) = setup_token(&env, &token_admin);
+    let (splitter_addr, splitter) = setup_splitter(&env, &owner);
+
+    token_admin_client.mint(&payer, &1_000);
+
+    let missing_dest = MuxedAddress::new(splitter_addr.clone(), 999);
+    assert_eq!(
+        splitter.try_get_invoice(&999),
+        Err(Ok(SplitweirError::InvoiceNotFound))
+    );
+    assert_eq!(
+        splitter.try_cancel_invoice(&999),
+        Err(Ok(SplitweirError::InvoiceNotFound))
+    );
+    assert_eq!(
+        splitter.try_pay_invoice(&payer, &missing_dest, &token_addr, &100),
+        Err(Ok(SplitweirError::InvoiceNotFound))
+    );
+    assert_eq!(
+        splitter.try_settle_deposit(&999, &100),
+        Err(Ok(SplitweirError::InvoiceNotFound))
+    );
+
+    let splits = Vec::from_array(
+        &env,
+        [SplitRule {
+            recipient: owner.clone(),
+            bps: 10_000,
+        }],
+    );
+    splitter.create_invoice(&50, &token_addr, &500, &splits, &String::from_str(&env, "flowb"));
+    let dest_50 = MuxedAddress::new(splitter_addr.clone(), 50);
+    token_client.transfer(&payer, &dest_50, &500);
+
+    assert_eq!(
+        splitter.try_settle_deposit(&50, &499),
+        Err(Ok(SplitweirError::AmountMismatch))
+    );
+
+    splitter.settle_deposit(&50, &500);
+    assert_eq!(
+        splitter.try_cancel_invoice(&50),
+        Err(Ok(SplitweirError::InvoiceNotOpen))
+    );
+}
+
+#[test]
+fn test_composable_contract_as_recipient() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let token_admin = Address::generate(&env);
+    let owner = Address::generate(&env);
+    let payer = Address::generate(&env);
+    let (token_addr, token_client, token_admin_client) = setup_token(&env, &token_admin);
+    let (parent_addr, parent) = setup_splitter(&env, &owner);
+    let (child_addr, _) = setup_splitter(&env, &owner);
+
+    token_admin_client.mint(&payer, &1_000);
+
+    let splits = Vec::from_array(
+        &env,
+        [
+            SplitRule {
+                recipient: owner.clone(),
+                bps: 7_000,
+            },
+            SplitRule {
+                recipient: child_addr.clone(),
+                bps: 3_000,
+            },
+        ],
+    );
+
+    parent.create_invoice(&42, &token_addr, &1_000, &splits, &String::from_str(&env, "nested"));
+    let muxed_dest = MuxedAddress::new(parent_addr.clone(), 42);
+    parent.pay_invoice(&payer, &muxed_dest, &token_addr, &1_000);
+
+    assert_eq!(token_client.balance(&owner), 700);
+    assert_eq!(token_client.balance(&child_addr), 300);
+    assert_eq!(token_client.balance(&parent_addr), 0);
+}

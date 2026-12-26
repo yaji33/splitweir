@@ -27,6 +27,7 @@ import { LiveSplitView } from "./components/LiveSplitView";
 import { InvoicesView } from "./components/InvoicesView";
 import { DeployStudio } from "./components/DeployStudio";
 import { AddressChip, Button, Tooltip } from "./components/ui/Primitives";
+import { parseUrlRoles } from "./lib/validation";
 
 const STORAGE_MERCHANT = "splitweir_demo_merchant_seed";
 const STORAGE_PAYER = "splitweir_demo_payer_seed";
@@ -61,15 +62,6 @@ function loadRolesMap(): Record<string, string[]> {
   } catch {
   }
   return {};
-}
-
-function parseUrlRoles(raw: string | null): string[] | null {
-  if (!raw) return null;
-  const items = raw
-    .split(",")
-    .slice(0, 10)
-    .map((r) => r.replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 24));
-  return items.some((r) => r.length > 0) ? items : null;
 }
 
 export default function App() {
