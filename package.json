@@ -1,0 +1,14 @@
+{
+  "name": "splitweir",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@12.29.0",
+  "description": "One link. Instant splits. Non-custodial, memo-free CAP-84 W... invoice router on Stellar Protocol 30.",
+  "scripts": {
+    "setup": "pnpm install",
+    "dev": "pnpm --filter splitweir-web dev",
+    "build": "pnpm --filter splitweir-web build",
+    "preview": "pnpm --filter splitweir-web preview",
+    "test": "pnpm --filter splitweir-web test"
+  }
+}

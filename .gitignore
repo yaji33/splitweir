@@ -1,0 +1,22 @@
+# Local-only dual agentic harness (never commit to public GitHub)
+.claude/
+.agents/
+AGENTS.md
+CLAUDE.md
+LEARNINGS.md
+DECISIONS.md
+SPEC.md
+
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+
+# Build & runtime artifacts
+node_modules/
+target/
+dist/
+.next/
+*.log
+.DS_Store
+Thumbs.db
