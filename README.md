@@ -2,21 +2,30 @@
 
 **One link. Instant splits.**
 
-Non-custodial, memo-free invoice deposit links and auto-splitting router built on **Stellar Protocol 30 ("Bell") CAP-84 muxed contract addresses (`W...`)** for **Stellar Hacks: Full Orbit**.
+Non-custodial, memo-free invoice links and instant auto-splitting router built on **Stellar Protocol 30 ("Bell") CAP-84 muxed contract addresses (`W...`)** for **Stellar Hacks: Full Orbit**.
 
 ## What It Does
 
 A *weir* splits one incoming flow into exact proportional channels. Splitweir gives every merchant a personal, non-custodial `MerchantSplitter` contract deployed through a minimal shared-WASM `SplitweirFactory`:
 
-- Up to 2^64 unique 69-character **`W...`** invoice deposit addresses per contract — zero memos, zero per-invoice deploys, zero account reserves.
+- Up to $2^{64}$ unique 69-character **`W...`** invoice deposit addresses per contract — zero memos, zero per-invoice deploys, zero extra account reserves.
 - Zero cross-merchant commingling and zero Splitweir admin, pause, upgrade, or drain keys.
-- Atomic splits across up to 10 recipients (basis points summing to `10,000`; integer-division dust goes deterministically to `splits[0]`).
+- Atomic splits across up to 10 recipients (`G...` wallets **or** `C...` contracts/vaults/nested splitters; basis points summing to `10,000`; integer-division dust goes deterministically to `splits[0]`).
+
+## Features
+
+- **Dual CAP-84 Payment Flows:** Atomic 1-tx checkout (`pay_invoice`) and direct raw `W...` transfer reconciliation (`settle_deposit` + live `to_muxed_id` RPC event scan).
+- **Freighter Wallet + Instant Demo Mode:** Connect Freighter with an automatic Testnet signing guard, or test immediately with ephemeral Friendbot-funded `sessionStorage` demo keys.
+- **Multi-Asset Invoicing:** Native **XLM**, verified Testnet **USDC**, or any custom `C...` Stellar Asset Contract (SAC).
+- **Composable `C...` Contract Recipients:** Route shares directly to treasuries, yield vaults, or another Splitweir contract in one atomic transaction.
+- **Hosted Client Checkout (`?mode=pay`):** Shareable clean payment page separated from the **Merchant Dashboard** (KPIs, invoice management, live deposit feed, `Settle`, `Sweep`).
+- **Verifiable Receipts & Accounting Export:** Printable/PDF payment receipt with Stellar Expert QR verification, formula-safe CSV export (`=`, `+`, `-`, `@` sanitized), and reusable split presets.
 
 ## Dual Payment Flows (CAP-84)
 
 Because SAC transfers to `W...` do not invoke a receiver callback, Splitweir supports both flows end-to-end:
 
-1. **Flow A — Atomic Split (`pay_invoice`):** Payer routes through SAC `transfer(payer, muxed_dest, amount)` (emitting native `to_muxed_id`) and splits 100% across recipients in one transaction.
+1. **Flow A — Atomic Split (`pay_invoice`):** Payer routes through SAC `transfer(payer, muxed_dest, amount)` (emitting native `to_muxed_id`) and splits 100% across recipients in one transaction (`0` balance held).
 2. **Flow B — Raw `W...` Deposit + Reconciliation (`settle_deposit`):** Payer transfers directly to a raw `W...` address (CLI or `addSacTransferOperation`). The app scans public RPC `getEvents` for `to_muxed_id` and lets the contract owner settle and split on-chain (`sweep_unassigned` recovers stray tokens).
 
 ## Verified Stellar Testnet Deployments
@@ -29,6 +38,7 @@ Because SAC transfers to `W...` do not invoke a receiver callback, Splitweir sup
 | Splitter WASM Hash | `b56f69ba519166aca2848dd55c37c41c5965615f64ed90d81acf650004b24ca5` |
 | Demo `MerchantSplitter` | [`CBTIV6XCKF2LA3K7SWJMHOI4WYH3SUUQE4FOKMJSIBGHVFTDVVNZE6LQ`](https://stellar.expert/explorer/testnet/contract/CBTIV6XCKF2LA3K7SWJMHOI4WYH3SUUQE4FOKMJSIBGHVFTDVVNZE6LQ) |
 | Native XLM SAC | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` |
+| Testnet USDC SAC | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` |
 | Open-Amount `W_1003` | `WBTIV6XCKF2LA3K7SWJMHOI4WYH3SUUQE4FOKMJSIBGHVFTDVVNZEAAAAAAAAAAD5MMJG` |
 | Fixed `W_1001` | `WBTIV6XCKF2LA3K7SWJMHOI4WYH3SUUQE4FOKMJSIBGHVFTDVVNZEAAAAAAAAAAD5FNLG` |
 | Fixed `W_1002` | `WBTIV6XCKF2LA3K7SWJMHOI4WYH3SUUQE4FOKMJSIBGHVFTDVVNZEAAAAAAAAAAD5I4YG` |
@@ -65,9 +75,9 @@ Open `http://localhost:5173`. No `.env` or secrets required — defaults point t
 ### Tests & Builds
 
 ```bash
-pnpm test     # CAP-84 W... StrKey + live Testnet RPC getEvents check
+cargo test    # 17 Soroban tests (13 splitter + 4 factory: auth, bounds, overflow, dust, nested C... recipient, salt isolation)
+pnpm test     # 8 Node tests (5 pure unit: split math, stroop parsing, CSV formula safety, validation + 3 live Testnet state/RPC checks)
 pnpm build    # TypeScript check + Vite production bundle
-cargo test    # Soroban unit & Factory->Splitter E2E tests (6 tests)
 ```
 
 ### Static Hosting (Cloudflare Pages — Zero Server Required)
@@ -78,16 +88,20 @@ cargo test    # Soroban unit & Factory->Splitter E2E tests (6 tests)
 
 ### 60-Second Demo
 
-1. Land on **Try Live** — Invoice `#1003` (open-amount, 70/20/10) renders directly in the live Weir flow diagram.
-2. Click **Split 10 XLM Live** — auto-funds a session Testnet payer via Friendbot and executes atomic Flow A on-chain.
-3. Click **Send Raw W…** — sends a direct CAP-84 deposit (Flow B), then open **Invoices** to inspect the decoded `to_muxed_id` event.
-4. Open **Deploy** to launch your own non-custodial `MerchantSplitter`, create a custom split invoice, and settle Flow B deposits as owner.
+1. Land on **Checkout** — Invoice `#1003` (open-amount, 70/20/10) renders live in the Weir flow diagram with real Testnet recipient balances.
+2. Click **Pay & Split 10 XLM** — auto-funds a session Testnet payer via Friendbot (or sign with **Freighter** via **Connect**), executes atomic Flow A on-chain, flashes `+7 / +2 / +1` deltas, and updates **Recent on-chain activity**.
+3. Click **Receipt** for the printable, QR-verified payment receipt, or click **Client view** / **Share link** (`?mode=pay`) to preview the hosted client checkout page.
+4. Open **Dashboard** for KPIs, **Export CSV** (formula-sanitized), live `to_muxed_id` deposits, and Flow B **Settle**.
+5. Open **Create** to deploy your own `MerchantSplitter`, choose `XLM`, `USDC`, or custom SAC, apply/save split presets, and route shares to `G...` wallets or `C...` contracts.
 
-## Scope & Limitations
+## Security & Scope Notes
 
-- **Testnet / Native XLM SAC UI:** Contracts support any SEP-41/SAC token (USDC, EURC, etc.); the demo UI defaults to native Testnet XLM so Friendbot works with zero manual trustlines.
-- **Session Demo Keys:** Consumer wallet UIs (Varial/Freighter, MetaMask) do not yet accept raw `W...` addresses in Send forms. Ephemeral keys are generated via `Keypair.random()`, funded via Friendbot, and kept in browser `sessionStorage` only.
-- **Direct RPC Lookback:** The Deposit Events panel queries public Testnet RPC `getEvents` over the latest `9,500` ledgers directly from the browser (no centralized indexer).
+- **Non-custodial contracts:** Zero Splitweir admin, pause, upgrade, or drain keys. Strict `owner.require_auth()` / `payer.require_auth()`, checked arithmetic, CAP-84 destination validation, and `owner + salt` hashing in the factory.
+- **Frontend hardening:** Spreadsheet formula-injection sanitization in CSV exports, Freighter Testnet network enforcement before signing, sanitized URL `?roles=` labels paired with real on-chain addresses, and zero backend/secrets.
+- **Flow B owner trust:** In Flow B (raw `W...` deposits), `settle_deposit` and `sweep_unassigned` are owner-gated until settled; Flow A is strictly atomic (`0` held).
+- **Pre-Mainnet items:** Permissionless `settle_deposit`, Checks-Effects-Interactions ordering ahead of untrusted non-SAC custom tokens, paginated invoice IDs, and an independent Soroban security audit before holding real Mainnet value.
+- **Testnet wallet UX:** Consumer wallet Send forms do not yet widely accept raw `W...` strings. Demo Mode uses ephemeral Friendbot-funded keys kept only in browser `sessionStorage`.
+- **Direct RPC lookback:** The live event feed scans the latest `9,500` Testnet ledgers directly from public RPC (no centralized indexer).
 
 ## License
 

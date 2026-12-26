@@ -15,6 +15,7 @@ SPEC.md
 # Build & runtime artifacts
 node_modules/
 target/
+test_snapshots/
 dist/
 .next/
 *.log
