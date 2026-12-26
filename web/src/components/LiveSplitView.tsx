@@ -342,12 +342,12 @@ export function LiveSplitView({
                           {invoices.map((inv) => {
                             const active = activeInvoice.id === inv.id;
                             const invToken = getTokenInfo(inv.token).symbol;
-                            const dotClass =
+                            const statusTone =
                               inv.status === "Paid"
-                                ? "bg-teal-400"
+                                ? "text-teal-300"
                                 : inv.status === "Cancelled"
-                                ? "bg-zinc-500"
-                                : "bg-amber-400";
+                                ? "text-zinc-500"
+                                : "text-amber-300";
                             return (
                               <button
                                 key={String(inv.id)}
@@ -367,11 +367,8 @@ export function LiveSplitView({
                                     : "text-zinc-300 hover:bg-white/[0.06] hover:text-white"
                                 }`}
                               >
-                                <span className="flex min-w-0 items-center gap-2">
-                                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
-                                  <span className="truncate font-medium">{inv.memoLabel}</span>
-                                </span>
-                                <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+                                <span className="truncate font-medium">{inv.memoLabel}</span>
+                                <span className={`flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums ${active ? statusTone : "text-zinc-400"}`}>
                                   {inv.amount > 0n
                                     ? `${formatTokenAmount(inv.amount)} ${invToken}`
                                     : `#${String(inv.id)}`}

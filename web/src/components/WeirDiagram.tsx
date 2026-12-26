@@ -125,12 +125,10 @@ export function WeirDiagram({
   const count = Math.max(1, splits.length);
   const svgHeight = count * RECIPIENT_CARD_HEIGHT + (count - 1) * RECIPIENT_CARD_GAP;
   const startY = svgHeight / 2;
-  const junctionX = Math.max(36, Math.round(bridgeW * 0.2));
-  const spanX = Math.max(1, bridgeW - junctionX);
-  const cp1x = junctionX + spanX * 0.44;
-  const cp2x = junctionX + spanX * 0.56;
-  const orbDur = pulsing ? 0.72 : settled ? 1.55 : 2.6;
-  const beamDur = pulsing ? 0.8 : settled ? 1.8 : 3.1;
+  const cp1x = bridgeW * 0.45;
+  const cp2x = bridgeW * 0.55;
+  const beamDur = pulsing ? 0.95 : settled ? 1.8 : 3.2;
+  const beamWindow = Math.max(72, Math.round(bridgeW * 0.42));
 
   return (
     <div
@@ -142,22 +140,12 @@ export function WeirDiagram({
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute left-1/4 top-1/2 h-64 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full bg-teal-500/12 blur-3xl transition-opacity duration-500"
-        style={{ opacity: pulsing ? 0.95 : 0.42 }}
+        className="pointer-events-none absolute left-1/4 top-1/2 h-56 w-56 -translate-x-1/2 -translate-y-1/2 rounded-full bg-teal-500/10 blur-3xl transition-opacity duration-500"
+        style={{ opacity: pulsing ? 0.85 : 0.34 }}
       />
 
       <div className="relative z-10 grid grid-cols-1 items-center gap-4 md:grid-cols-[minmax(0,236px)_1fr_minmax(0,280px)] md:gap-0">
-        <div className="relative flex flex-col gap-3 rounded-2xl bg-gradient-to-b from-[#1a2130] to-[#121722] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_18px_40px_-14px_rgba(0,0,0,0.72)]">
-          <span
-            aria-hidden="true"
-            className="absolute -right-[7px] top-1/2 z-20 hidden h-3.5 w-3.5 -translate-y-1/2 items-center justify-center rounded-full bg-[#1d2433] shadow-[inset_0_2px_4px_rgba(0,0,0,0.85),0_1px_0_rgba(255,255,255,0.1)] md:flex"
-          >
-            <span
-              className="h-1.5 w-1.5 rounded-full bg-teal-400"
-              style={{ boxShadow: "0 0 8px #2dd4bf" }}
-            />
-          </span>
-
+        <div className="surface-tile relative flex flex-col gap-3 rounded-2xl bg-[#141923] p-4 shadow-[0_14px_32px_-16px_rgba(0,0,0,0.65)]">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
               <Waves className="h-3.5 w-3.5 text-teal-400" weight="duotone" />
@@ -253,208 +241,80 @@ export function WeirDiagram({
             aria-hidden="true"
           >
             <defs>
-              <filter id="weir-cable-glow" x="-30%" y="-60%" width="160%" height="220%">
-                <feGaussianBlur stdDeviation="3.2" result="blur" />
+              <filter id="weir-beam-glow" x="-20%" y="-60%" width="140%" height="220%">
+                <feGaussianBlur stdDeviation="2.6" result="blur" />
                 <feMerge>
                   <feMergeNode in="blur" />
                   <feMergeNode in="SourceGraphic" />
                 </feMerge>
               </filter>
-              <filter id="weir-cable-shadow" x="-20%" y="-60%" width="140%" height="240%">
-                <feGaussianBlur stdDeviation="2.6" />
-              </filter>
-              <radialGradient id="weir-hub-shell" cx="35%" cy="30%" r="75%">
-                <stop offset="0%" stopColor="#323d54" />
-                <stop offset="60%" stopColor="#1b2231" />
-                <stop offset="100%" stopColor="#0f131d" />
-              </radialGradient>
-              <radialGradient id="weir-hub-core" cx="40%" cy="35%" r="70%">
-                <stop offset="0%" stopColor="#99f6e4" />
-                <stop offset="55%" stopColor="#14b8a6" />
-                <stop offset="100%" stopColor="#0f766e" />
-              </radialGradient>
               {splits.map((_, idx) => {
+                const targetY =
+                  idx * (RECIPIENT_CARD_HEIGHT + RECIPIENT_CARD_GAP) + RECIPIENT_CARD_HEIGHT / 2;
                 const color = CHANNEL_COLORS[idx % CHANNEL_COLORS.length];
                 return (
-                  <g key={idx}>
-                    <linearGradient
-                      id={`weir-optic-${idx}`}
-                      x1="0%"
-                      y1="0%"
-                      x2="100%"
-                      y2="0%"
-                    >
-                      <stop offset="0%" stopColor="#2dd4bf" stopOpacity="0.95" />
-                      <stop offset="35%" stopColor={color} stopOpacity="0.92" />
-                      <stop offset="100%" stopColor={color} stopOpacity="1" />
-                    </linearGradient>
-                    <radialGradient id={`weir-orb-${idx}`} cx="50%" cy="50%" r="50%">
-                      <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
-                      <stop offset="38%" stopColor={color} stopOpacity="0.95" />
-                      <stop offset="100%" stopColor={color} stopOpacity="0" />
-                    </radialGradient>
-                  </g>
+                  <motion.linearGradient
+                    key={idx}
+                    id={`weir-beam-${idx}`}
+                    gradientUnits="userSpaceOnUse"
+                    y1={startY}
+                    y2={targetY}
+                    initial={{ x1: -beamWindow, x2: 0 }}
+                    animate={{
+                      x1: [-beamWindow, bridgeW + 16],
+                      x2: [0, bridgeW + beamWindow + 16],
+                    }}
+                    transition={{
+                      duration: beamDur,
+                      repeat: Infinity,
+                      ease: "easeInOut",
+                      delay: idx * 0.28,
+                    }}
+                  >
+                    <stop offset="0%" stopColor={color} stopOpacity="0" />
+                    <stop offset="32%" stopColor="#2dd4bf" stopOpacity={pulsing ? "0.8" : "0.45"} />
+                    <stop offset="68%" stopColor={color} stopOpacity={pulsing || settled ? "0.95" : "0.78"} />
+                    <stop offset="100%" stopColor={color} stopOpacity="0" />
+                  </motion.linearGradient>
                 );
               })}
             </defs>
 
-            <g>
-              <path
-                d={`M 0 ${startY + 5} L ${junctionX} ${startY + 5}`}
-                fill="none"
-                stroke="#000000"
-                strokeOpacity="0.55"
-                strokeWidth="12"
-                filter="url(#weir-cable-shadow)"
-              />
-              <path
-                d={`M 0 ${startY} L ${junctionX} ${startY}`}
-                fill="none"
-                stroke="#141a26"
-                strokeWidth="11"
-                strokeLinecap="round"
-              />
-              <path
-                d={`M 0 ${startY - 2} L ${junctionX} ${startY - 2}`}
-                fill="none"
-                stroke="rgba(255,255,255,0.16)"
-                strokeWidth="1.2"
-                strokeLinecap="round"
-              />
-              <path
-                d={`M 0 ${startY} L ${junctionX} ${startY}`}
-                fill="none"
-                stroke="#14b8a6"
-                strokeOpacity={pulsing ? 0.95 : 0.65}
-                strokeWidth="3.2"
-                strokeLinecap="round"
-                filter="url(#weir-cable-glow)"
-              />
-            </g>
-
             {splits.map((s, idx) => {
               const targetY =
                 idx * (RECIPIENT_CARD_HEIGHT + RECIPIENT_CARD_GAP) + RECIPIENT_CARD_HEIGHT / 2;
-              const color = CHANNEL_COLORS[idx % CHANNEL_COLORS.length];
               const ratio = validBpsSum > 0 ? s.bps / validBpsSum : 1 / count;
-              const casingW = Math.max(7.5, Math.min(11.5, 6.5 + ratio * 6));
-              const coreW = Math.max(2, Math.min(4.2, 1.8 + ratio * 3));
-              const branchD = `M ${junctionX} ${startY} C ${cp1x} ${startY}, ${cp2x} ${targetY}, ${bridgeW} ${targetY}`;
-              const fullD = `M 0 ${startY} L ${junctionX} ${startY} C ${cp1x} ${startY}, ${cp2x} ${targetY}, ${bridgeW} ${targetY}`;
+              const railW = Math.max(1.75, Math.min(3.25, 1.6 + ratio * 2.2));
+              const curveD = `M 0 ${startY} C ${cp1x} ${startY}, ${cp2x} ${targetY}, ${bridgeW} ${targetY}`;
               const isDimmed = hoveredIdx !== null && hoveredIdx !== idx;
               const isHighlighted = hoveredIdx === idx;
-              const orbRadius = Math.max(5.5, Math.min(8.5, 5 + ratio * 3.5));
 
               return (
                 <g
                   key={idx}
                   style={{
-                    opacity: isDimmed ? 0.28 : 1,
+                    opacity: isDimmed ? 0.25 : 1,
                     transition: "opacity 220ms ease",
                   }}
                 >
                   <path
-                    d={branchD}
+                    d={curveD}
                     fill="none"
-                    stroke="#000000"
-                    strokeOpacity="0.52"
-                    strokeWidth={casingW + 2}
-                    strokeLinecap="round"
-                    transform="translate(0, 5)"
-                    filter="url(#weir-cable-shadow)"
-                  />
-                  <path
-                    d={branchD}
-                    fill="none"
-                    stroke="#131925"
-                    strokeWidth={casingW}
+                    stroke="rgba(255,255,255,0.085)"
+                    strokeWidth={railW}
                     strokeLinecap="round"
                   />
                   <path
-                    d={branchD}
+                    d={curveD}
                     fill="none"
-                    stroke="rgba(255,255,255,0.14)"
-                    strokeWidth="1.2"
+                    stroke={`url(#weir-beam-${idx})`}
+                    strokeWidth={isHighlighted || pulsing ? railW + 1.15 : railW + 0.35}
                     strokeLinecap="round"
-                    transform="translate(0, -1.8)"
-                  />
-                  <path
-                    d={branchD}
-                    fill="none"
-                    stroke={`url(#weir-optic-${idx})`}
-                    strokeOpacity={isHighlighted || pulsing ? 0.92 : settled ? 0.62 : 0.42}
-                    strokeWidth={isHighlighted ? coreW + 1 : coreW}
-                    strokeLinecap="round"
-                  />
-
-                  <motion.path
-                    d={branchD}
-                    fill="none"
-                    stroke={`url(#weir-optic-${idx})`}
-                    strokeWidth={isHighlighted || pulsing ? coreW + 1.8 : coreW + 0.6}
-                    strokeLinecap="round"
-                    filter="url(#weir-cable-glow)"
-                    initial={{ pathLength: 0.22, pathOffset: 0, opacity: 0 }}
-                    animate={{
-                      pathOffset: [0, 1],
-                      opacity: pulsing || isHighlighted ? [0, 1, 1, 0] : [0, 0.72, 0.72, 0],
-                    }}
-                    transition={{
-                      duration: beamDur,
-                      repeat: Infinity,
-                      ease: "linear",
-                      delay: idx * 0.28,
-                    }}
-                  />
-
-                  <circle r={orbRadius} fill={`url(#weir-orb-${idx})`} opacity={isHighlighted || pulsing ? 1 : 0.88}>
-                    <animateMotion
-                      path={fullD}
-                      dur={`${orbDur}s`}
-                      begin={`${(idx * 0.34).toFixed(2)}s`}
-                      repeatCount="indefinite"
-                    />
-                  </circle>
-                  <circle r={orbRadius * 0.72} fill={`url(#weir-orb-${idx})`} opacity={isHighlighted || pulsing ? 0.95 : 0.55}>
-                    <animateMotion
-                      path={fullD}
-                      dur={`${orbDur}s`}
-                      begin={`${(idx * 0.34 + orbDur * 0.5).toFixed(2)}s`}
-                      repeatCount="indefinite"
-                    />
-                  </circle>
-
-                  <circle
-                    cx={bridgeW}
-                    cy={targetY}
-                    r="2.4"
-                    fill={color}
-                    opacity={isHighlighted || pulsing ? 1 : 0.75}
+                    filter={isHighlighted || pulsing ? "url(#weir-beam-glow)" : undefined}
                   />
                 </g>
               );
             })}
-
-            <g transform={`translate(${junctionX}, ${startY})`}>
-              <circle r="15" fill="#000000" fillOpacity="0.45" transform="translate(0, 4)" filter="url(#weir-cable-shadow)" />
-              <circle r="12.5" fill="url(#weir-hub-shell)" />
-              <circle r="12.5" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="1" />
-              <circle r="6.5" fill="#0d111a" />
-              <motion.circle
-                r="4.2"
-                fill="url(#weir-hub-core)"
-                filter="url(#weir-cable-glow)"
-                animate={{
-                  scale: pulsing ? [1, 1.32, 1] : [1, 1.12, 1],
-                  opacity: pulsing ? [0.85, 1, 0.85] : [0.78, 0.96, 0.78],
-                }}
-                transition={{
-                  duration: pulsing ? 0.65 : 2.4,
-                  repeat: Infinity,
-                  ease: "easeInOut",
-                }}
-              />
-            </g>
           </svg>
         </div>
 
@@ -487,30 +347,12 @@ export function WeirDiagram({
                 onMouseEnter={() => setHoveredIdx(idx)}
                 onMouseLeave={() => setHoveredIdx(null)}
                 className={cn(
-                  "relative flex h-[72px] items-center justify-between gap-3 rounded-2xl bg-gradient-to-b from-[#1a2130] to-[#121722] px-4 transition-all duration-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_12px_28px_-12px_rgba(0,0,0,0.65)]",
+                  "surface-tile relative flex h-[72px] items-center justify-between gap-3 rounded-2xl bg-[#141923] px-4 transition-all duration-200 shadow-[0_12px_28px_-16px_rgba(0,0,0,0.62)]",
                   (isHovered || delta > 0n) &&
-                    "shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_16px_34px_-12px_rgba(0,0,0,0.75)] translate-x-0.5"
+                    "bg-[#171d29] shadow-[0_14px_32px_-14px_rgba(0,0,0,0.72)] translate-x-0.5"
                 )}
               >
-                <span
-                  aria-hidden="true"
-                  className="absolute -left-[7px] top-1/2 z-20 hidden h-3.5 w-3.5 -translate-y-1/2 items-center justify-center rounded-full bg-[#1d2433] shadow-[inset_0_2px_4px_rgba(0,0,0,0.85),0_1px_0_rgba(255,255,255,0.1)] md:flex"
-                >
-                  <span
-                    className="h-1.5 w-1.5 rounded-full transition-transform duration-200"
-                    style={{
-                      backgroundColor: color,
-                      boxShadow: `0 0 ${isHovered || pulsing ? "10px" : "6px"} ${color}`,
-                      transform: isHovered ? "scale(1.25)" : "scale(1)",
-                    }}
-                  />
-                </span>
-
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <span
-                    className="h-2 w-2 shrink-0 rounded-full md:hidden"
-                    style={{ backgroundColor: color }}
-                  />
                   <div className="min-w-0 leading-tight">
                     <div className="flex items-center gap-1.5 truncate">
                       {role ? (

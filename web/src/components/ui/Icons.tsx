@@ -96,12 +96,9 @@ export function LedgerStreamIcon({ className }: IconProps) {
 export function FlowChevronDownIcon({ className }: IconProps) {
   return (
     <svg viewBox="0 0 36 28" className={cn("h-7 w-9", className)} fill="none" aria-hidden="true">
-      <path d="M18 2v9c0 4-9 5-9 10v3" stroke="#14b8a6" strokeWidth="1.8" strokeLinecap="round" strokeOpacity="0.65" />
-      <path d="M18 2v22" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" strokeOpacity="0.65" />
-      <path d="M18 2v9c0 4 9 5 9 10v3" stroke="#f59e0b" strokeWidth="1.8" strokeLinecap="round" strokeOpacity="0.65" />
-      <circle cx="9" cy="24" r="2" fill="#14b8a6" />
-      <circle cx="18" cy="24" r="2" fill="#38bdf8" />
-      <circle cx="27" cy="24" r="2" fill="#f59e0b" />
+      <path d="M18 2v9c0 4-9 5-9 10v4" stroke="#14b8a6" strokeWidth="1.8" strokeLinecap="round" strokeOpacity="0.7" />
+      <path d="M18 2v23" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" strokeOpacity="0.7" />
+      <path d="M18 2v9c0 4 9 5 9 10v4" stroke="#f59e0b" strokeWidth="1.8" strokeLinecap="round" strokeOpacity="0.7" />
     </svg>
   );
 }

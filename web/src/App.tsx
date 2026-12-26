@@ -485,12 +485,12 @@ export default function App() {
                   {splitterState?.invoices.map((inv) => {
                     const selected = tab === "live" && selectedInvoiceId === inv.id;
                     const sym = getTokenInfo(inv.token).symbol;
-                    const dotColor =
+                    const statusTone =
                       inv.status === "Paid"
-                        ? "bg-teal-400"
+                        ? "text-teal-300"
                         : inv.status === "Cancelled"
-                        ? "bg-zinc-500"
-                        : "bg-amber-400";
+                        ? "text-zinc-500"
+                        : "text-amber-300";
                     return (
                       <button
                         key={String(inv.id)}
@@ -506,11 +506,8 @@ export default function App() {
                             : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100"
                         }`}
                       >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor}`} />
-                          <span className="truncate text-xs font-medium">{inv.memoLabel}</span>
-                        </span>
-                        <span className="shrink-0 font-mono text-[10px] text-zinc-500 tabular-nums">
+                        <span className="truncate text-xs font-medium">{inv.memoLabel}</span>
+                        <span className={`shrink-0 font-mono text-[10px] tabular-nums ${selected ? statusTone : "text-zinc-500"}`}>
                           {inv.amount > 0n ? `${formatTokenAmount(inv.amount)} ${sym}` : `#${String(inv.id)}`}
                         </span>
                       </button>
@@ -531,12 +528,7 @@ export default function App() {
                     className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-100">
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            isWrongNetwork ? "bg-amber-400" : "bg-teal-400"
-                          }`}
-                        />
+                      <div className={`text-xs font-medium ${isWrongNetwork ? "text-amber-300" : "text-teal-300"}`}>
                         {connectedWallet.walletName}
                       </div>
                       <div className="mt-0.5 truncate font-mono text-[10px] text-zinc-400">
@@ -645,13 +637,12 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setKeysOpen((v) => !v)}
-                    className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-teal-500/14 px-2.5 font-mono text-xs font-medium text-teal-200"
+                    className={`inline-flex h-8 shrink-0 cursor-pointer items-center rounded-full px-3 font-mono text-xs font-medium ${
+                      isWrongNetwork
+                        ? "bg-amber-500/14 text-amber-200"
+                        : "bg-teal-500/14 text-teal-200"
+                    }`}
                   >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        isWrongNetwork ? "bg-amber-400" : "bg-teal-400"
-                      }`}
-                    />
                     <span>{shortAddr(connectedWallet.address, 4, 4)}</span>
                   </button>
                 ) : (

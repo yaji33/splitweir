@@ -136,21 +136,20 @@ export function AddressChip({
 }
 
 export function StatusDot({ status }: { status: "Open" | "Paid" | "Cancelled" }) {
-  const styles =
+  const pillClass =
     status === "Paid"
-      ? { dot: "bg-teal-400", text: "text-teal-300", pulse: false }
+      ? "bg-teal-500/14 text-teal-300"
       : status === "Cancelled"
-      ? { dot: "bg-zinc-500", text: "text-zinc-400", pulse: false }
-      : { dot: "bg-amber-400", text: "text-amber-300", pulse: true };
+      ? "bg-zinc-500/16 text-zinc-400"
+      : "bg-amber-500/14 text-amber-300";
 
   return (
-    <span className={cn("inline-flex items-center gap-1.5 text-xs font-medium", styles.text)}>
-      <span className="relative flex h-2 w-2 items-center justify-center">
-        {styles.pulse && (
-          <span className={cn("absolute inline-flex h-full w-full animate-ping rounded-full opacity-50", styles.dot)} />
-        )}
-        <span className={cn("relative inline-flex h-1.5 w-1.5 rounded-full", styles.dot)} />
-      </span>
+    <span
+      className={cn(
+        "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium",
+        pillClass
+      )}
+    >
       {status}
     </span>
   );
