@@ -16,10 +16,10 @@ A *weir* splits one incoming flow into exact proportional channels. Splitweir gi
 ## Features
 
 - **Dual CAP-84 Payment Flows (Permissionless Settlement):** Atomic 1-tx checkout (`pay_invoice`) and direct raw `W...` deposit reconciliation (`settle_deposit`, callable by **any** wallet once funded, plus **Settle now** right in the Flow B banner).
-- **Freighter Wallet + Instant Demo Mode:** Connect Freighter with an automatic Testnet signing guard, or test immediately with ephemeral Friendbot-funded `sessionStorage` demo keys.
+- **Multi-Wallet (`@creit.tech/stellar-wallets-kit`) + Auto-Funded Demo Mode:** Connect Albedo (zero-install web popup), Varial, xBull, Rabet, or LOBSTR with an automatic Testnet signing guard, or test in 1 click with auto-funded `sessionStorage` demo keys.
 - **Multi-Asset Invoicing:** Native **XLM**, verified Testnet **USDC**, or any custom `C...` Stellar Asset Contract (SAC).
-- **Composable `C...` Contract Recipients:** Demo Invoice `#1003` routes `10%` straight to a live nested `MerchantSplitter` (`Sub-Team Weir`, `CDZSYPXV...ZLEX`) in one atomic transaction.
-- **Hosted Client Checkout (`?mode=pay`), Embed Snippet & QR Export:** Clean payment page separated from the **Merchant Dashboard** (KPIs, invoices, live `to_muxed_id` stream, `Settle`, `Sweep`), 1-click HTML pay button snippet, and downloadable SVG QR codes.
+- **Composable `C...` Contract Recipients:** Demo Invoices `#1003` (`10%`) and `#1005` (`25%`) route straight to a live nested `MerchantSplitter` (`Sub-Team Weir`, `CDZSYPXV...ZLEX`) in one atomic transaction.
+- **Hosted Client Checkout (`?mode=pay`), Dashboard & Payout Flow Sankey:** Clean payment page separated from the sidebar workspace, animated Weir diagram, **Cumulative Payout Flow Sankey (`Invoices → recipients`)**, invoice-scoped settlement ledger, 1-click `Copy link` / `View receipt`, HTML **Embed** snippet, and downloadable SVG QR codes.
 - **Verifiable Receipts & Accounting Export:** Printable/PDF payment receipt with Stellar Expert QR verification, formula-safe CSV export (`=`, `+`, `-`, `@` sanitized), and reusable split presets.
 
 ## Verified Stellar Testnet v2 Deployments
@@ -38,6 +38,10 @@ A *weir* splits one incoming flow into exact proportional channels. Splitweir gi
 | Open-Amount `W_1003` (Nested `C...`) | `WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5PNQ4` |
 | Fixed `W_1001` | `WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5GMS4` |
 | Fixed `W_1002` | `WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5L5B4` |
+| Fixed `W_1004` (Brand System Q1, 25 XLM) | `WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5Q6H4` |
+| Fixed `W_1005` (Protocol Audit, 40 XLM, Nested `C...`) | `WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5UOW4` |
+
+The demo splitter currently holds 6 live Testnet invoices (`#1001`–`#1006`): `90 XLM` routed across 5 funded invoices (`#1001`, `#1002`, `#1003`, `#1004`, `#1005`), plus `#1003` (open-amount retainer) and `#1006` (`Launch Advisory`, `15 XLM`, open with a live `expires_at` deadline).
 
 ### Verified v2 On-Chain Transactions
 
@@ -74,7 +78,7 @@ Open `http://localhost:5173`. No `.env` or secrets required — defaults point t
 
 ```bash
 cargo test    # 19 Soroban tests (15 splitter + 4 factory: auth, CEI, permissionless settle, expiry, roles, overflow, dust, nested C...)
-pnpm test     # 8 Node tests (5 unit + 3 live Testnet state/on-chain role/nested C.../RPC checks)
+pnpm test     # 9 Node tests (6 unit + 3 live Testnet state/on-chain role/nested C.../RPC checks)
 pnpm build    # TypeScript check + code-split Vite production bundle
 ```
 
@@ -87,15 +91,15 @@ pnpm build    # TypeScript check + code-split Vite production bundle
 ### 60-Second Demo
 
 1. Land on **Checkout** — Invoice `#1003` (open-amount, 70/20/10) renders live with on-chain roles (`Lead Studio`, `Tax Reserve`, and nested `C...` contract **`Sub-Team Weir`**) and real balances.
-2. Click **Pay & Split 10 XLM** — runs atomic Flow A on-chain (Demo Payer or **Freighter**), flashes `+7 / +2 / +1` deltas, and updates **Recent on-chain activity**.
+2. Click **Pay & Split 10 XLM** — runs atomic Flow A on-chain (Demo Payer or any Stellar Wallets Kit wallet), flashes `+7 / +2 / +1` deltas, and updates **Settlements for #1003**.
 3. Click **Send Raw W…** -> **Settle now** — sends a memo-free Flow B deposit and settles it **permissionlessly** from the payer wallet.
-4. Click **Receipt** for the printable QR-verified receipt, **Embed** for an HTML pay button, or open **Dashboard** for KPIs and formula-safe **Export CSV**.
-5. Open **Create** to deploy your own `MerchantSplitter`, pick `XLM`/`USDC`/custom SAC, set an optional expiry, apply/save presets, and publish on-chain roles.
+4. Open **Dashboard** to inspect the **Payout Flow Sankey** (`90 XLM` across 5 funded invoices → 4 recipients), **Live settlements** feed, `View receipt` (printable QR-verified receipt), `Copy link`, and formula-safe **Export CSV**.
+5. Open **Create Split** to deploy your own `MerchantSplitter`, preview splits on the full-width live Weir diagram, pick `XLM`/`USDC`/custom SAC, set expiry (`None | 24h | 7d | 30d`), use **Split evenly** or presets, and publish on-chain roles.
 
 ## Security & Scope Notes
 
 - **Contract hardening (v2):** Checks-Effects-Interactions (`record_payment` persisted before external token calls), permissionless Flow B `settle_deposit`, on-chain role/label bounds (`32`/`64` chars), expiry enforcement (`expires_at`), checked arithmetic (including factory counter), CAP-84 destination checks, and `owner + salt` hashing.
-- **Frontend hardening:** CSV formula-injection sanitization (`=`, `+`, `-`, `@`, `\t`, `\r`), Freighter Testnet network enforcement before signing, on-chain role verification, and zero backend/secrets.
+- **Frontend hardening:** CSV formula-injection sanitization (`=`, `+`, `-`, `@`, `\t`, `\r`), wallet Testnet network enforcement before signing, on-chain role verification, and zero backend/secrets.
 - **Remaining pre-Mainnet notes:** `sweep_unassigned` remains owner-gated for stray tokens (Flow A holds `0` balance; settled Flow B holds `0`). Paginate `InvoiceIds` for high-volume merchants and complete an independent Soroban security audit before holding real Mainnet value.
 - **Testnet wallet UX:** Consumer wallet Send forms do not yet widely accept raw `W...` strings. Demo Mode uses ephemeral Friendbot-funded keys kept only in browser `sessionStorage`.
 
