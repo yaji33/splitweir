@@ -1,3 +1,7 @@
+<div align="center">
+
+<img src="docs/logo.svg" alt="Splitweir logo" width="64" height="64" />
+
 # Splitweir
 
 **One link. Instant splits.** Non-custodial, memo-free invoice links on Stellar Protocol 30 (CAP-84).
@@ -7,6 +11,8 @@
 ![React · TypeScript](https://img.shields.io/badge/React-TypeScript-38bdf8?style=flat-square)
 ![Tests · 28 passing](https://img.shields.io/badge/Tests-28%20passing-22c55e?style=flat-square)
 ![License · MIT](https://img.shields.io/badge/License-MIT-64748b?style=flat-square)
+
+</div>
 
 ---
 
