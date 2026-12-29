@@ -29,6 +29,7 @@ import {
   type PaymentResult,
   type WalletSigner,
   fetchRecipientBalances,
+  fundWithFriendbot,
   payInvoiceFlowA,
   sendDirectDepositFlowB,
   settleDepositFlowB,
@@ -203,6 +204,16 @@ export function LiveSplitView({
     }
   }
 
+  const handleActivateRecipient = async (address: string) => {
+    setErrorMsg(null);
+    try {
+      await fundWithFriendbot(address);
+      await loadRecipientBalances();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const runFlow = async (flow: "A" | "B") => {
     if (!activeInvoice) return;
     setErrorMsg(null);
@@ -218,6 +229,17 @@ export function LiveSplitView({
     if (activeAmountStroops <= 0n) {
       setErrorMsg(`Enter an amount greater than 0 ${tokenInfo.symbol}.`);
       return;
+    }
+    if (flow === "A") {
+      const unfunded = activeInvoice.splits.find(
+        (s) => s.recipient.startsWith("G") && recipientBalances[s.recipient] === null
+      );
+      if (unfunded) {
+        setErrorMsg(
+          `Recipient ${unfunded.role?.trim() || shortAddr(unfunded.recipient, 5, 4)} isn't activated on Testnet yet. Click Activate on its card first.`
+        );
+        return;
+      }
     }
     setBusyFlow(flow);
     try {
@@ -539,6 +561,7 @@ export function LiveSplitView({
               onAmountChange={setOpenAmountInput}
               splits={activeInvoice.splits}
               recipientBalances={recipientBalances}
+              onActivateRecipient={handleActivateRecipient}
               deltaStroops={deltaStroops}
               pulsing={busyFlow !== null}
               settled={activeInvoice.status === "Paid" || receipt !== null}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { BookmarkSimple, Plus, RocketLaunch, Sparkle, Trash } from "@phosphor-icons/react";
-import { ContractPrismIcon, SplitFlowIcon } from "./ui/Icons";
+import { ContractPrismIcon } from "./ui/Icons";
 import {
   CONFIG,
   EXPLORER_TX_URL,
@@ -23,6 +23,8 @@ import { AddressChip, Button, INPUT_CLASSES } from "./ui/Primitives";
 import { WeirDiagram } from "./WeirDiagram";
 
 const STORAGE_PRESETS = "splitweir_presets_v1";
+const DEFAULT_COLLAB_ADDRESS =
+  "GBHIC7TDFQNFDZNL4KCFDOH2Z6BKTSFY6OSKD55G7CAKSLXUMNLKFAVY";
 
 interface SplitPreset {
   id: string;
@@ -148,6 +150,8 @@ export function DeployStudio({
             ? merchantSigner.publicKey
             : idx === 1
             ? defaultSecondaryAddress
+            : idx === 2
+            ? DEFAULT_COLLAB_ADDRESS
             : "";
         return {
           role: row.role,
@@ -351,8 +355,8 @@ export function DeployStudio({
             <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
               Create Split
             </h1>
-            <p className="text-xs text-zinc-500">
-              Launch an isolated merchant contract before issuing invoice links.
+            <p className="text-xs text-zinc-400">
+              Deploy your personal splitter once, then create unlimited invoice links.
             </p>
           </div>
           <div className="flex items-center gap-1.5 text-[11px] font-medium">
@@ -366,48 +370,24 @@ export function DeployStudio({
         </div>
 
         <section className="surface-stage space-y-6 rounded-3xl p-6 sm:p-8">
-          <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-teal-500/14 text-teal-300 shadow-[inset_0_1px_0_rgba(94,234,212,0.2)]">
-              <SplitFlowIcon className="h-6 w-6" />
-            </div>
-            <div className="space-y-1">
-              <h2 className="text-xl font-semibold tracking-tight text-white">
-                Deploy your own splitter
-              </h2>
-              <p className="text-sm text-zinc-400">
-                Each merchant owns an isolated Soroban contract with zero admin keys. Deploy once, then issue unlimited memo-free W… invoice links.
-              </p>
-            </div>
-          </div>
-
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="surface-tile rounded-2xl p-3.5 text-left">
-              <div className="text-[10px] font-medium uppercase tracking-[0.12em] text-zinc-500">
-                Owner
+            {[
+              { step: "01", title: "Deploy once", desc: "Free on Testnet (~5s)" },
+              { step: "02", title: "Set split rules", desc: "Pick asset, roles & %" },
+              { step: "03", title: "Share pay link", desc: "Incoming payments auto-split" },
+            ].map((item) => (
+              <div key={item.step} className="surface-tile rounded-2xl p-4">
+                <div className="font-mono text-[11px] font-medium text-teal-300">
+                  {item.step}
+                </div>
+                <div className="mt-1.5 text-sm font-medium text-white">
+                  {item.title}
+                </div>
+                <div className="mt-0.5 text-xs text-zinc-400">
+                  {item.desc}
+                </div>
               </div>
-              <div className="mt-1 text-xs font-medium text-zinc-100">
-                {signerMode === "wallet" ? walletName : "Demo Merchant"}
-              </div>
-              <div className="mt-0.5 font-mono text-[11px] text-teal-300">
-                {shortAddr(merchantSigner.publicKey, 5, 4)}
-              </div>
-            </div>
-            <div className="surface-tile rounded-2xl p-3.5 text-left">
-              <div className="text-[10px] font-medium uppercase tracking-[0.12em] text-zinc-500">
-                Instant splits
-              </div>
-              <div className="mt-1 text-xs leading-relaxed text-zinc-300">
-                1 to 10 recipients per invoice · G… wallets or nested C… contracts.
-              </div>
-            </div>
-            <div className="surface-tile rounded-2xl p-3.5 text-left">
-              <div className="text-[10px] font-medium uppercase tracking-[0.12em] text-zinc-500">
-                Non-custodial
-              </div>
-              <div className="mt-1 text-xs leading-relaxed text-zinc-300">
-                Zero balance held after Flow A · permissionless Flow B settle.
-              </div>
-            </div>
+            ))}
           </div>
 
           {errorMsg && (
@@ -428,7 +408,10 @@ export function DeployStudio({
               {busy === "deploy" ? busyText : "Deploy on Testnet"}
             </Button>
             <span className="text-xs text-zinc-500">
-              Free on Stellar Testnet · ~5 seconds
+              Signing as{" "}
+              {signerMode === "wallet"
+                ? `${walletName} (${shortAddr(merchantSigner.publicKey, 4, 4)})`
+                : "Demo Merchant"}
             </span>
           </div>
         </section>

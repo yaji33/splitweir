@@ -845,7 +845,7 @@ export default function App() {
                       splitterState={splitterState}
                       activeSplitterId={activeSplitterId}
                       merchantSigner={merchantSigner}
-                      defaultSecondaryAddress={payerKp.publicKey()}
+                      defaultSecondaryAddress="GAYMQ2WD55FEED627IRR2UPNAXER4DVGYWMTYIHAAX6VGHKKFHSS7CYA"
                       signerMode={activeMode}
                       walletName={connectedWallet?.walletName ?? "Wallet"}
                       isWrongNetwork={isWrongNetwork}

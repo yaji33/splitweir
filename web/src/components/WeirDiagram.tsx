@@ -48,6 +48,7 @@ interface WeirDiagramProps {
   splits: SplitRule[];
   recipientRoles?: string[];
   recipientBalances?: Record<string, bigint | null>;
+  onActivateRecipient?: (address: string) => Promise<void>;
   deltaStroops?: bigint[] | null;
   pulsing?: boolean;
   settled?: boolean;
@@ -67,6 +68,7 @@ export function WeirDiagram({
   splits,
   recipientRoles,
   recipientBalances,
+  onActivateRecipient,
   deltaStroops,
   pulsing = false,
   settled = false,
@@ -77,6 +79,7 @@ export function WeirDiagram({
   const [qrOpen, setQrOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [activatingAddr, setActivatingAddr] = useState<string | null>(null);
   const [bridgeW, setBridgeW] = useState(260);
   const bridgeRef = useRef<HTMLDivElement>(null);
   const qrWrapRef = useRef<HTMLDivElement>(null);
@@ -404,7 +407,7 @@ export function WeirDiagram({
                         ) : (
                           <span className="truncate">{shortAddr(s.recipient, 4, 3)}</span>
                         ))}
-                      {liveBal !== undefined && liveBal !== null && (
+                      {liveBal !== undefined && liveBal !== null ? (
                         <Tooltip
                           align="center"
                           content={`Live balance: ${formatTokenAmount(liveBal)} ${tokenSymbol}`}
@@ -413,6 +416,26 @@ export function WeirDiagram({
                             {formatCompactBalance(liveBal)}
                           </span>
                         </Tooltip>
+                      ) : (
+                        isValidG &&
+                        liveBal === null &&
+                        onActivateRecipient && (
+                          <button
+                            type="button"
+                            disabled={activatingAddr !== null}
+                            onClick={async () => {
+                              setActivatingAddr(s.recipient);
+                              try {
+                                await onActivateRecipient(s.recipient);
+                              } finally {
+                                setActivatingAddr(null);
+                              }
+                            }}
+                            className="cursor-pointer rounded-md bg-amber-500/16 px-1.5 py-0.5 text-[10px] font-medium text-amber-300 transition-colors hover:bg-amber-500/25 disabled:opacity-50"
+                          >
+                            {activatingAddr === s.recipient ? "Activating…" : "Activate"}
+                          </button>
+                        )
                       )}
                     </div>
                   </div>
