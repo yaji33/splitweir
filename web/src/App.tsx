@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Keypair } from "@stellar/stellar-sdk";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
@@ -107,6 +107,29 @@ export default function App() {
 
   const [keysOpen, setKeysOpen] = useState(false);
   const [fundingKeys, setFundingKeys] = useState(false);
+  const [fundingWallet, setFundingWallet] = useState(false);
+  const [walletFundError, setWalletFundError] = useState<string | null>(null);
+  const sidebarWalletRef = useRef<HTMLDivElement>(null);
+  const headerWalletRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!keysOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      const inSidebar = sidebarWalletRef.current?.contains(target) ?? false;
+      const inHeader = headerWalletRef.current?.contains(target) ?? false;
+      if (!inSidebar && !inHeader) setKeysOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setKeysOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [keysOpen]);
 
   const [splitterState, setSplitterState] = useState<SplitterState | null>(null);
   const [deposits, setDeposits] = useState<MuxedDepositEvent[]>([]);
@@ -138,6 +161,8 @@ export default function App() {
     connectedWallet?.network !== null &&
     connectedWallet?.network !== undefined &&
     connectedWallet.network.toUpperCase() !== "TESTNET";
+
+  const isWalletUnfunded = activeMode === "wallet" && walletBalance === "Unfunded";
 
   const syncUrl = useCallback(
     (splitterId: string, invoiceId: bigint | null, view: ViewTab, payMode: boolean) => {
@@ -221,6 +246,7 @@ export default function App() {
   const handleWalletConnected = (wallet: ConnectedWallet) => {
     setConnectedWallet(wallet);
     setWalletMode("wallet");
+    setWalletFundError(null);
     setKeysOpen(false);
     void fetchAccountXlmBalance(wallet.address).then(setWalletBalance);
   };
@@ -229,8 +255,23 @@ export default function App() {
     void disconnectWallet();
     setConnectedWallet(null);
     setWalletBalance("—");
+    setWalletFundError(null);
     setWalletMode("demo");
     setKeysOpen(false);
+  };
+
+  const handleFundConnectedWallet = async () => {
+    if (!connectedWallet) return;
+    setWalletFundError(null);
+    setFundingWallet(true);
+    try {
+      await fundWithFriendbot(connectedWallet.address);
+      await refreshBalances();
+    } catch (err) {
+      setWalletFundError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setFundingWallet(false);
+    }
   };
 
   const ensureMerchantFunded = useCallback(async () => {
@@ -312,14 +353,38 @@ export default function App() {
                   Switch {connectedWallet.walletName} to Testnet.
                 </div>
               )}
-              <div className="flex items-center justify-between font-mono text-[11px]">
-                <span className="text-zinc-400">{shortAddr(connectedWallet.address, 6, 4)}</span>
+              <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                <AddressChip
+                  value={connectedWallet.address}
+                  head={6}
+                  tail={4}
+                  className="px-2 py-0.5 text-[11px]"
+                />
                 <span className="text-zinc-100 tabular-nums">
                   {walletBalance === "Unfunded" || walletBalance === "Unavailable"
                     ? walletBalance
                     : `${walletBalance} XLM`}
                 </span>
               </div>
+              {walletFundError && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-rose-500/12 px-2.5 py-1.5 text-[11px] text-rose-200"
+                >
+                  {walletFundError}
+                </div>
+              )}
+              {walletBalance === "Unfunded" && !isWrongNetwork && (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  className="w-full"
+                  loading={fundingWallet}
+                  onClick={() => void handleFundConnectedWallet()}
+                >
+                  Fund Testnet XLM
+                </Button>
+              )}
               <div className="flex items-center gap-2 pt-1">
                 <Button
                   size="sm"
@@ -518,7 +583,7 @@ export default function App() {
               </div>
             )}
 
-            <div className="relative mt-auto pt-4">
+            <div ref={sidebarWalletRef} className="relative mt-auto pt-4">
               {renderWalletPopover("sidebar")}
 
               <div className="surface-tile space-y-2.5 rounded-2xl p-3">
@@ -635,7 +700,7 @@ export default function App() {
                 </nav>
               )}
 
-              <div className="relative flex shrink-0 items-center gap-1.5">
+              <div ref={headerWalletRef} className="relative flex shrink-0 items-center gap-1.5">
                 {activeMode === "wallet" && connectedWallet ? (
                   <button
                     type="button"
@@ -695,6 +760,7 @@ export default function App() {
                     signerMode={activeMode}
                     walletName={connectedWallet?.walletName ?? "Wallet"}
                     isWrongNetwork={isWrongNetwork}
+                    isWalletUnfunded={isWalletUnfunded}
                     deposits={deposits}
                     isClientMode={clientMode}
                     isDemoSplitter={activeSplitterId === CONFIG.demoSplitterContractId}
@@ -778,6 +844,7 @@ export default function App() {
                       signerMode={activeMode}
                       walletName={connectedWallet?.walletName ?? "Wallet"}
                       isWrongNetwork={isWrongNetwork}
+                      isWalletUnfunded={isWalletUnfunded}
                       onSelectSplitter={(id) => {
                         setActiveSplitterId(id);
                         syncUrl(id, null, "deploy", false);

@@ -81,6 +81,7 @@ interface DeployStudioProps {
   signerMode: "wallet" | "demo";
   walletName: string;
   isWrongNetwork: boolean;
+  isWalletUnfunded: boolean;
   onSelectSplitter: (id: string) => void;
   onInvoiceCreated: (invoiceId: bigint) => Promise<void>;
   onEnsureMerchantFunded: () => Promise<void>;
@@ -110,6 +111,7 @@ export function DeployStudio({
   signerMode,
   walletName,
   isWrongNetwork,
+  isWalletUnfunded,
   onSelectSplitter,
   onInvoiceCreated,
   onEnsureMerchantFunded,
@@ -232,6 +234,10 @@ export function DeployStudio({
       setErrorMsg(`Switch ${walletName} to Stellar Testnet before signing.`);
       return;
     }
+    if (signerMode === "wallet" && isWalletUnfunded) {
+      setErrorMsg(`Your ${walletName} Testnet wallet is unfunded. Open it in the bottom-left dock and click Fund Testnet XLM.`);
+      return;
+    }
     setBusy("deploy");
     try {
       if (signerMode === "demo") {
@@ -263,6 +269,10 @@ export function DeployStudio({
 
     if (signerMode === "wallet" && isWrongNetwork) {
       setErrorMsg(`Switch ${walletName} to Stellar Testnet before signing.`);
+      return;
+    }
+    if (signerMode === "wallet" && isWalletUnfunded) {
+      setErrorMsg(`Your ${walletName} Testnet wallet is unfunded. Open it in the bottom-left dock and click Fund Testnet XLM.`);
       return;
     }
     if (!/^\d+$/.test(invoiceIdInput.trim())) {

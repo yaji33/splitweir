@@ -727,14 +727,29 @@ export function InvoicesView({
                 className="mb-3 space-y-2 overflow-hidden rounded-xl bg-black/25 p-3"
               >
                 <div className="flex gap-2">
-                  <select
-                    value={sweepToken}
-                    onChange={(e) => setSweepToken(e.target.value)}
-                    className={cn(INPUT_CLASSES, "h-9 w-24 font-mono text-xs")}
-                  >
-                    <option value={CONFIG.nativeXlmSacId}>XLM</option>
-                    <option value={CONFIG.testnetUsdcSacId}>USDC</option>
-                  </select>
+                  <div className="flex h-9 shrink-0 items-center gap-0.5 rounded-xl bg-black/30 p-0.5">
+                    {[
+                      { id: CONFIG.nativeXlmSacId, label: "XLM" },
+                      { id: CONFIG.testnetUsdcSacId, label: "USDC" },
+                    ].map((opt) => {
+                      const active = sweepToken === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setSweepToken(opt.id)}
+                          className={cn(
+                            "h-full cursor-pointer rounded-lg px-2.5 font-mono text-xs font-medium transition-colors",
+                            active
+                              ? "bg-white/[0.12] text-white"
+                              : "text-zinc-400 hover:text-zinc-200"
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <input
                     className={cn(INPUT_CLASSES, "h-9 flex-1 font-mono text-xs tabular-nums")}
                     placeholder="Amount"

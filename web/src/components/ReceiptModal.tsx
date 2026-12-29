@@ -84,7 +84,7 @@ export function ReceiptModal({
             exit={{ opacity: 0, y: 8, scale: 0.98 }}
             transition={{ duration: 0.16 }}
             onClick={(e) => e.stopPropagation()}
-            className="receipt-printable max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl bg-raised p-6 text-zinc-100 shadow-[0_30px_80px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.08)]"
+            className="receipt-printable max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl bg-[#161b26] p-6 text-zinc-100 shadow-[0_30px_80px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.08)]"
           >
             <div className="flex items-start justify-between gap-4 pb-4">
               <div className="space-y-1">

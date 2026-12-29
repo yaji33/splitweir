@@ -57,6 +57,7 @@ interface LiveSplitViewProps {
   signerMode: "wallet" | "demo";
   walletName: string;
   isWrongNetwork: boolean;
+  isWalletUnfunded: boolean;
   deposits: MuxedDepositEvent[];
   isClientMode: boolean;
   isDemoSplitter: boolean;
@@ -94,6 +95,7 @@ export function LiveSplitView({
   signerMode,
   walletName,
   isWrongNetwork,
+  isWalletUnfunded,
   deposits,
   isClientMode,
   isDemoSplitter,
@@ -171,6 +173,12 @@ export function LiveSplitView({
   }, [loadRecipientBalances]);
 
   useEffect(() => {
+    setReceipt(null);
+    setErrorMsg(null);
+    setDeltaStroops(null);
+  }, [activeInvoice?.id]);
+
+  useEffect(() => {
     return () => {
       if (deltaTimerRef.current !== null) window.clearTimeout(deltaTimerRef.current);
     };
@@ -201,6 +209,10 @@ export function LiveSplitView({
     setReceipt(null);
     if (signerMode === "wallet" && isWrongNetwork) {
       setErrorMsg(`Switch ${walletName} to Stellar Testnet before signing.`);
+      return;
+    }
+    if (signerMode === "wallet" && isWalletUnfunded) {
+      setErrorMsg(`Your ${walletName} Testnet wallet is unfunded. Open it in the bottom-left dock and click Fund Testnet XLM.`);
       return;
     }
     if (activeAmountStroops <= 0n) {
@@ -264,6 +276,10 @@ export function LiveSplitView({
     setErrorMsg(null);
     if (signerMode === "wallet" && isWrongNetwork) {
       setErrorMsg(`Switch ${walletName} to Stellar Testnet before signing.`);
+      return;
+    }
+    if (signerMode === "wallet" && isWalletUnfunded) {
+      setErrorMsg(`Your ${walletName} Testnet wallet is unfunded. Open it in the bottom-left dock and click Fund Testnet XLM.`);
       return;
     }
     setBusyFlow("SETTLE");

@@ -6,6 +6,7 @@
 
 **One link. Instant splits.** Non-custodial, memo-free invoice links on Stellar Protocol 30 (CAP-84).
 
+[![Live Demo · splitweir.pages.dev](https://img.shields.io/badge/Live%20Demo-splitweir.pages.dev-14b8a6?style=flat-square)](https://splitweir.pages.dev)
 ![Stellar Protocol 30 · CAP-84](https://img.shields.io/badge/Stellar-Protocol%2030%20%C2%B7%20CAP--84-14b8a6?style=flat-square)
 ![Soroban · Rust](https://img.shields.io/badge/Soroban-Rust-f97316?style=flat-square)
 ![React · TypeScript](https://img.shields.io/badge/React-TypeScript-38bdf8?style=flat-square)
