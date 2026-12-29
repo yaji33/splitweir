@@ -27,6 +27,7 @@ import {
   type ConnectedWallet,
   createWalletSigner,
   disconnectWallet,
+  restoreSavedWallet,
 } from "./lib/wallet";
 import { LiveSplitView } from "./components/LiveSplitView";
 import { WalletModal } from "./components/WalletModal";
@@ -100,10 +101,14 @@ export default function App() {
   const [merchantBalance, setMerchantBalance] = useState<string>("—");
   const [payerBalance, setPayerBalance] = useState<string>("—");
 
-  const [connectedWallet, setConnectedWallet] = useState<ConnectedWallet | null>(null);
+  const [connectedWallet, setConnectedWallet] = useState<ConnectedWallet | null>(() =>
+    restoreSavedWallet()
+  );
   const [walletBalance, setWalletBalance] = useState<string>("—");
   const [walletModalOpen, setWalletModalOpen] = useState(false);
-  const [walletMode, setWalletMode] = useState<"wallet" | "demo">("demo");
+  const [walletMode, setWalletMode] = useState<"wallet" | "demo">(() =>
+    connectedWallet ? "wallet" : "demo"
+  );
 
   const [keysOpen, setKeysOpen] = useState(false);
   const [fundingKeys, setFundingKeys] = useState(false);
@@ -143,7 +148,7 @@ export default function App() {
   const merchantSigner = useMemo(
     () =>
       activeMode === "wallet" && connectedWallet
-        ? createWalletSigner(connectedWallet.address)
+        ? createWalletSigner(connectedWallet.address, connectedWallet.walletId)
         : keypairSigner(merchantKp),
     [activeMode, connectedWallet, merchantKp]
   );
@@ -151,7 +156,7 @@ export default function App() {
   const payerSigner = useMemo(
     () =>
       activeMode === "wallet" && connectedWallet
-        ? createWalletSigner(connectedWallet.address)
+        ? createWalletSigner(connectedWallet.address, connectedWallet.walletId)
         : keypairSigner(payerKp),
     [activeMode, connectedWallet, payerKp]
   );

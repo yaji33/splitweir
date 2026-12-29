@@ -23,7 +23,7 @@ export interface ConnectedWallet {
   network: string | null;
 }
 
-const STORAGE_WALLET_ID = "splitweir_wallet_id";
+const STORAGE_WALLET = "splitweir_connected_wallet_v1";
 let initialized = false;
 
 function ensureKit(): void {
@@ -81,34 +81,75 @@ export async function connectWalletById(
     } catch {
       network = walletId === ALBEDO_ID ? "TESTNET" : null;
     }
+    const wallet: ConnectedWallet = { address, walletId, walletName, network };
     try {
-      sessionStorage.setItem(STORAGE_WALLET_ID, walletId);
+      localStorage.setItem(STORAGE_WALLET, JSON.stringify(wallet));
     } catch {
     }
-    return { address, walletId, walletName, network };
+    return wallet;
   } catch (err) {
     throw new Error(formatWalletError(err));
   }
 }
 
+export function restoreSavedWallet(): ConnectedWallet | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_WALLET);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ConnectedWallet> | null;
+    if (
+      !parsed ||
+      typeof parsed.address !== "string" ||
+      !parsed.address.startsWith("G") ||
+      parsed.address.length !== 56 ||
+      typeof parsed.walletId !== "string" ||
+      typeof parsed.walletName !== "string"
+    ) {
+      localStorage.removeItem(STORAGE_WALLET);
+      return null;
+    }
+    ensureKit();
+    StellarWalletsKit.setWallet(parsed.walletId);
+    return {
+      address: parsed.address,
+      walletId: parsed.walletId,
+      walletName: parsed.walletName,
+      network: typeof parsed.network === "string" ? parsed.network : null,
+    };
+  } catch {
+    try {
+      localStorage.removeItem(STORAGE_WALLET);
+    } catch {
+    }
+    return null;
+  }
+}
+
 export async function disconnectWallet(): Promise<void> {
+  try {
+    localStorage.removeItem(STORAGE_WALLET);
+  } catch {
+  }
   if (!initialized) return;
   try {
     await StellarWalletsKit.disconnect();
   } catch {
   }
-  try {
-    sessionStorage.removeItem(STORAGE_WALLET_ID);
-  } catch {
-  }
 }
 
-export function createWalletSigner(address: string): WalletSigner {
+export function createWalletSigner(address: string, walletId?: string): WalletSigner {
   ensureKit();
+  if (walletId) {
+    try {
+      StellarWalletsKit.setWallet(walletId);
+    } catch {
+    }
+  }
   return {
     publicKey: address,
     signXdr: async (xdr: string, networkPassphrase: string) => {
       try {
+        if (walletId) StellarWalletsKit.setWallet(walletId);
         const res = await StellarWalletsKit.signTransaction(xdr, {
           networkPassphrase,
           address,
