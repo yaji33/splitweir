@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, CopySimple, DownloadSimple, QrCode, Waves } from "@phosphor-icons/react";
+import { Check, CopySimple, DownloadSimple, Lightning, QrCode, Waves } from "@phosphor-icons/react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   EXPLORER_ACCOUNT_URL,
@@ -420,21 +420,27 @@ export function WeirDiagram({
                         isValidG &&
                         liveBal === null &&
                         onActivateRecipient && (
-                          <button
-                            type="button"
-                            disabled={activatingAddr !== null}
-                            onClick={async () => {
-                              setActivatingAddr(s.recipient);
-                              try {
-                                await onActivateRecipient(s.recipient);
-                              } finally {
-                                setActivatingAddr(null);
-                              }
-                            }}
-                            className="cursor-pointer rounded-md bg-amber-500/16 px-1.5 py-0.5 text-[10px] font-medium text-amber-300 transition-colors hover:bg-amber-500/25 disabled:opacity-50"
+                          <Tooltip
+                            align="center"
+                            content="Account not yet on Testnet — click to fund free via Friendbot."
                           >
-                            {activatingAddr === s.recipient ? "Activating…" : "Activate"}
-                          </button>
+                            <button
+                              type="button"
+                              disabled={activatingAddr !== null}
+                              onClick={async () => {
+                                setActivatingAddr(s.recipient);
+                                try {
+                                  await onActivateRecipient(s.recipient);
+                                } finally {
+                                  setActivatingAddr(null);
+                                }
+                              }}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-amber-400/20 px-2 py-0.5 text-[10px] font-semibold text-amber-200 shadow-[inset_0_1px_0_rgba(251,191,36,0.3)] transition-colors hover:bg-amber-400/30 disabled:opacity-50"
+                            >
+                              <Lightning className="h-2.5 w-2.5" weight="fill" />
+                              {activatingAddr === s.recipient ? "Funding…" : "Fund Testnet"}
+                            </button>
+                          </Tooltip>
                         )
                       )}
                     </div>

@@ -238,18 +238,18 @@ export function ReceiptModal({
               </div>
             </div>
 
-            <div className="mt-5 flex flex-col items-start justify-between gap-4 rounded-2xl bg-black/20 p-4 sm:flex-row sm:items-center">
-              <div className="flex items-center gap-3">
-                <div className="rounded-lg bg-white p-1.5">
+            <div className="mt-5 flex flex-col gap-3 rounded-2xl bg-black/20 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <div className="shrink-0 rounded-lg bg-white p-1.5">
                   <QRCodeSVG value={txUrl} size={68} />
                 </div>
-                <div className="text-[11px] leading-snug text-zinc-400">
+                <div className="min-w-0 text-[11px] leading-snug text-zinc-400">
                   <div className="font-medium text-zinc-200">On-chain proof</div>
-                  <div>Scan to verify on Stellar Expert (Testnet)</div>
+                  <div>Verify on Stellar Expert (Testnet)</div>
                 </div>
               </div>
 
-              <div className="print:hidden flex flex-wrap items-center gap-2">
+              <div className="print:hidden grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0 sm:items-center">
                 <Button size="sm" variant="secondary" onClick={handleCopyTx}>
                   {copiedTx ? (
                     <Check className="h-3.5 w-3.5 text-teal-400" weight="bold" />

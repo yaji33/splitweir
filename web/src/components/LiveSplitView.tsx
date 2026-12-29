@@ -236,7 +236,7 @@ export function LiveSplitView({
       );
       if (unfunded) {
         setErrorMsg(
-          `Recipient ${unfunded.role?.trim() || shortAddr(unfunded.recipient, 5, 4)} isn't activated on Testnet yet. Click Activate on its card first.`
+          `Recipient ${unfunded.role?.trim() || shortAddr(unfunded.recipient, 5, 4)} isn't funded on Testnet yet. Click Fund Testnet on its card first.`
         );
         return;
       }
@@ -723,6 +723,7 @@ export function LiveSplitView({
                     href={EXPLORER_TX_URL(receipt.txHash)}
                     head={6}
                     tail={5}
+                    className="h-8 px-3"
                   />
                   {receipt.flow === "B" && (
                     <Tooltip
