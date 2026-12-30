@@ -36,6 +36,7 @@ import {
   settleDepositFlowB,
   sweepUnassigned,
 } from "../lib/stellar";
+import { type PendingDeposits, settleableAmount } from "../lib/reconcile";
 import { buildInvoicesCsv, downloadCsv } from "../lib/export";
 import { cn } from "../lib/cn";
 import { ContractPrismIcon, LedgerStreamIcon, SplitFlowIcon } from "./ui/Icons";
@@ -66,6 +67,7 @@ interface InvoicesViewProps {
   walletName: string;
   isWrongNetwork: boolean;
   deposits: MuxedDepositEvent[];
+  pendingDeposits: PendingDeposits;
   eventsError: string | null;
   loadingState: boolean;
   loadingEvents: boolean;
@@ -86,6 +88,7 @@ export function InvoicesView({
   walletName,
   isWrongNetwork,
   deposits,
+  pendingDeposits,
   eventsError,
   loadingState,
   loadingEvents,
@@ -163,6 +166,11 @@ export function InvoicesView({
     setTimeout(() => setCopiedLinkId((prev) => (prev === key ? null : prev)), 1400);
   };
 
+  const settleable = (inv: InvoiceRecord) =>
+    isOwner
+      ? settleableAmount(inv, pendingDeposits, splitterState?.tokenBalances[inv.token] ?? 0n)
+      : 0n;
+
   const handleSettle = async (inv: InvoiceRecord) => {
     setNotice(null);
     if (signerMode === "wallet" && isWrongNetwork) {
@@ -172,10 +180,7 @@ export function InvoicesView({
     setBusyAction(`settle-${inv.id}`);
     try {
       if (signerMode === "demo") await onEnsureMerchantFunded();
-      const tokenBal =
-        splitterState?.tokenBalances[inv.token] ??
-        (inv.token === CONFIG.nativeXlmSacId ? splitterState?.balanceStroops ?? 0n : 0n);
-      const amount = inv.amount > 0n ? inv.amount : tokenBal;
+      const amount = settleable(inv);
       const sym = getTokenInfo(inv.token).symbol;
       const { txHash } = await settleDepositFlowB(merchantSigner, activeSplitterId, inv.id, amount);
       setNotice({ text: `Settled ${formatTokenAmount(amount)} ${sym} for #${inv.id}`, txHash });
@@ -390,7 +395,7 @@ export function InvoicesView({
               {heldSummary}
             </div>
             <div className={cn("mt-1 text-[11px]", heldEntries.length > 0 ? "text-teal-300/90" : "text-zinc-500")}>
-              {heldEntries.length > 0 ? "Permissionless settle ready" : "Zero balance held"}
+              {heldEntries.length > 0 ? "Awaiting owner settlement" : "Zero balance held"}
             </div>
           </div>
         </Tooltip>
@@ -444,15 +449,9 @@ export function InvoicesView({
           ) : (
             <div className="space-y-2.5">
               {filteredInvoices.map((inv) => {
-                const tokenBal =
-                  splitterState?.tokenBalances[inv.token] ??
-                  (inv.token === CONFIG.nativeXlmSacId ? splitterState?.balanceStroops ?? 0n : 0n);
                 const invSymbol = getTokenInfo(inv.token).symbol;
                 const expiry = formatExpiry(inv.expiresAt);
-                const canSettle =
-                  inv.status === "Open" &&
-                  !(expiry?.expired ?? false) &&
-                  tokenBal >= (inv.amount > 0n ? inv.amount : 1n);
+                const canSettle = !(expiry?.expired ?? false) && settleable(inv) > 0n;
                 const showQr = qrId === String(inv.id);
                 const latestDeposit = deposits.find((ev) => ev.muxedId === String(inv.id));
                 const hasContractRecipient = inv.splits.some((s) => s.recipient.startsWith("C"));
@@ -600,7 +599,7 @@ export function InvoicesView({
                         {canSettle && (
                           <Tooltip
                             align="right"
-                            content="Permissionless: anyone can settle a funded Flow B deposit to its locked on-chain recipients."
+                            content={`Split the ${formatTokenAmount(settleable(inv))} ${invSymbol} deposited to this invoice's W… address.`}
                           >
                             <Button
                               size="sm"

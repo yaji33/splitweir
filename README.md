@@ -10,7 +10,7 @@
 ![Stellar Protocol 30 · CAP-84](https://img.shields.io/badge/Stellar-Protocol%2030%20%C2%B7%20CAP--84-14b8a6?style=flat-square)
 ![Soroban · Rust](https://img.shields.io/badge/Soroban-Rust-f97316?style=flat-square)
 ![React · TypeScript](https://img.shields.io/badge/React-TypeScript-38bdf8?style=flat-square)
-![Tests · 28 passing](https://img.shields.io/badge/Tests-28%20passing-22c55e?style=flat-square)
+![Tests · 31 passing](https://img.shields.io/badge/Tests-31%20passing-22c55e?style=flat-square)
 ![License · MIT](https://img.shields.io/badge/License-MIT-64748b?style=flat-square)
 
 </div>
@@ -27,10 +27,9 @@
 
 ## Who It's For
 
-- **Studios & agencies** — auto-split client invoices into lead, tax reserve, and subcontractors.
-- **Co-founders & indie teams** — lock revenue shares on-chain with zero manual bookkeeping.
-- **DAOs & nested sub-teams** — route any % straight into another `C…` splitter or vault.
-- **Freelancers** — send one clean link; set aside taxes automatically on every payment.
+**Design and dev studios and agencies that split every client invoice.** A client pays one link, and in the same transaction the lead, the tax reserve and each subcontractor get their share. Nobody has to collect the full amount, work out the cuts and send three more transfers.
+
+The same contract also works for co-founders sharing revenue, freelancers setting tax aside, and teams routing a share into another `C…` splitter.
 
 ---
 
@@ -40,7 +39,7 @@
 | :--- | :--- |
 | **Memo-free `W…` links** | Up to $2^{64}$ invoice addresses per contract — zero memos, zero per-invoice deploys. |
 | **Instant atomic splits** | 1 tx (`pay_invoice`) distributes to 1–10 `G…` wallets or `C…` contracts; `0` balance held. |
-| **Permissionless Flow B** | Clients can send raw tokens to `W…`; anyone can trigger `settle_deposit`. |
+| **Direct deposits (Flow B)** | Clients can send raw tokens to `W…` with no contract call; the splitter owner then settles them. |
 | **On-chain roles & expiry** | Recipient roles (`32 B`) and due dates (`expires_at`) live in contract storage, not URL params. |
 | **Payout Flow Sankey** | Visual `Invoices → recipients` accounting with live settlements and formula-safe CSV export. |
 | **Multi-wallet + 1-click Demo** | Albedo, Varial, xBull, Rabet, LOBSTR, or auto-funded Testnet Demo Mode. |
@@ -61,6 +60,15 @@ flowchart LR
 - **Isolated per merchant:** Each contract has its own owner and zero Splitweir admin, pause, or drain keys.
 - **Safe math & flow:** CEI reentrancy ordering (`record_payment` before external token calls) and deterministic stroop dust conservation to `splits[0]`.
 
+### Why Flow B settlement is owner-only
+
+- **Flow A (`pay_invoice`) is atomic and trustless.** The contract reads the invoice ID from the `W…` address and splits the payment in the same transaction. The owner has no part in it.
+- **Flow B (a raw transfer to `W…`) can't be verified on-chain.** CAP-84 has no `receive()` hook, so our contract never runs when tokens arrive. The invoice ID exists only as `to_muxed_id` in the token's transfer event, and contracts can't read events.
+- **So `settle_deposit` requires the owner's signature.** If anyone could call it, an attacker could claim a deposit meant for invoice A as a payment for their own invoice B. Our v2 contract had this flaw. v3 fixes it, and `test_non_owner_cannot_misattribute_flow_b_deposit` keeps it fixed.
+- **The dashboard reconciles from events.** It adds up the `to_muxed_id` transfers for each invoice, subtracts recorded payments, and only offers to settle the remainder. It covers about the last 13 hours of events (9,500 ledgers); settle older deposits with the CLI.
+
+**Trust trade-off:** until a Flow B deposit is settled, the client relies on the merchant to settle it correctly, because the owner can also move unsettled funds with `sweep_unassigned`. Use Flow A when that matters.
+
 ---
 
 ## Quick Start
@@ -69,7 +77,9 @@ flowchart LR
 pnpm install && pnpm dev
 ```
 
-Open `http://localhost:5173` — no `.env` required. Defaults connect straight to live Stellar Testnet v2 contracts.
+Open `http://localhost:5173` — no `.env` required. Defaults connect straight to live Stellar Testnet v3 contracts.
+
+**Try Flow B end to end:** the public demo splitter belongs to us, so only we can settle deposits on it. Open **Create Split**, deploy your own (free, no wallet needed), create an invoice, then use **Send Raw W…** and **Settle now**.
 
 ---
 
@@ -77,48 +87,49 @@ Open `http://localhost:5173` — no `.env` required. Defaults connect straight t
 
 | Command | Result | Coverage |
 | :--- | :--- | :--- |
-| `cargo test` | **19 / 19 passed** | Splitter (15) + Factory (4): auth, CEI, permissionless settle, expiry, roles, dust, nested `C…` |
-| `pnpm test` | **9 / 9 passed** | Unit math/CSV/Sankey/validation (6) + live Testnet RPC & CAP-84 state checks (3) |
+| `stellar contract build && cargo test` | **20 / 20 passed** | Splitter (16) + Factory (4): auth, deposit misattribution, CEI, expiry, roles, dust, nested `C…` |
+| `pnpm test` | **11 / 11 passed** | Unit math, reconciliation, errors, CSV, Sankey, validation (8) + live Testnet RPC & CAP-84 state checks (3) |
 | `pnpm build` | **Passing** | TypeScript strict check + code-split Vite bundle |
+
+The factory tests import the compiled splitter WASM, so build the contracts before running `cargo test`.
 
 ---
 
 <details>
-<summary><strong>Verified Stellar Testnet v2 Contracts & On-Chain Tx Proofs</strong></summary>
+<summary><strong>Verified Stellar Testnet v3 Contracts & On-Chain Tx Proofs</strong></summary>
 
 | Component | Identifier |
 | :--- | :--- |
 | Network | Stellar Testnet (`Protocol 30 "Bell"`) |
 | RPC | `https://soroban-testnet.stellar.org` |
-| `SplitweirFactory` v2 | [`CAUI4OBQTETH2VTSIG3SMIC6QWZD37MITRU3DPKGOVLUFIASN7DWLKIN`](https://stellar.expert/explorer/testnet/contract/CAUI4OBQTETH2VTSIG3SMIC6QWZD37MITRU3DPKGOVLUFIASN7DWLKIN) |
-| Splitter v2 WASM Hash | `fde5745cd1fe6ca89c731952a19b08ff7b90592a51476e17049f0d4129aeba24` (`11,263` B optimized) |
-| Factory v2 WASM Hash | `f0df3274704f2c71ad0ae60bb9771a691166496daa8fb76a20c504712c0ae408` (`2,487` B optimized) |
-| Demo `MerchantSplitter` v2 | [`CA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQPFE`](https://stellar.expert/explorer/testnet/contract/CA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQPFE) |
-| Nested Sub-Team Splitter (`C…`) | [`CDZSYPXVSSNNRMXEKCPLM3KIO3W7DJY6SFOO2TPF27YK3G54E4MYZLEX`](https://stellar.expert/explorer/testnet/contract/CDZSYPXVSSNNRMXEKCPLM3KIO3W7DJY6SFOO2TPF27YK3G54E4MYZLEX) |
+| `SplitweirFactory` v3 | [`CACJCDYZTAM2WQVDLJ5O5ISY6VAYH5EK24FAHALR3ORQSIAMZW2UFEH2`](https://stellar.expert/explorer/testnet/contract/CACJCDYZTAM2WQVDLJ5O5ISY6VAYH5EK24FAHALR3ORQSIAMZW2UFEH2) |
+| Splitter v3 WASM Hash | `322223bf300e1c32396bdb8788ad38e535aea809106620ab47084c6555460b1d` (`11,233` B optimized) |
+| Factory WASM Hash (unchanged from v2) | `f0df3274704f2c71ad0ae60bb9771a691166496daa8fb76a20c504712c0ae408` (`2,487` B optimized) |
+| Demo `MerchantSplitter` v3 | [`CDDCPEIXYXJ276X2DGUD7PYEOKV3VQXGN2BS4NQA7SXNCMZM2ONK4POG`](https://stellar.expert/explorer/testnet/contract/CDDCPEIXYXJ276X2DGUD7PYEOKV3VQXGN2BS4NQA7SXNCMZM2ONK4POG) |
+| Nested Sub-Team Splitter (`C…`) | [`CBMEEYQ7QUETUJPSJ4WZLCGWX5WUMUY422EIRTXDFXMGNX2IOGHVB2QL`](https://stellar.expert/explorer/testnet/contract/CBMEEYQ7QUETUJPSJ4WZLCGWX5WUMUY422EIRTXDFXMGNX2IOGHVB2QL) |
 | Native XLM SAC | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` |
 | Testnet USDC SAC | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` |
-| Fixed `W_1001` (Design Sprint, 10 XLM) | `WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5GMS4` |
-| Fixed `W_1002` (Flow B, 5 XLM) | `WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5L5B4` |
-| Open `W_1003` (Studio Retainer, Nested `C…`) | `WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5PNQ4` |
-| Fixed `W_1004` (Brand System Q1, 25 XLM) | `WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5Q6H4` |
-| Fixed `W_1005` (Protocol Audit, 40 XLM, Nested `C…`) | `WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5UOW4` |
+| Fixed `W_1001` (Design Sprint, 10 XLM) | `WDDCPEIXYXJ276X2DGUD7PYEOKV3VQXGN2BS4NQA7SXNCMZM2ONK4AAAAAAAAAAD5HTJI` |
+| Fixed `W_1002` (Flow B, 5 XLM) | `WDDCPEIXYXJ276X2DGUD7PYEOKV3VQXGN2BS4NQA7SXNCMZM2ONK4AAAAAAAAAAD5KC2I` |
+| Open `W_1003` (Studio Retainer, Nested `C…`) | `WDDCPEIXYXJ276X2DGUD7PYEOKV3VQXGN2BS4NQA7SXNCMZM2ONK4AAAAAAAAAAD5OSLI` |
+| Fixed `W_1004` (Brand System Q1, 25 XLM) | `WDDCPEIXYXJ276X2DGUD7PYEOKV3VQXGN2BS4NQA7SXNCMZM2ONK4AAAAAAAAAAD5RB4I` |
+| Fixed `W_1005` (Protocol Audit, 40 XLM, Nested `C…`) | `WDDCPEIXYXJ276X2DGUD7PYEOKV3VQXGN2BS4NQA7SXNCMZM2ONK4AAAAAAAAAAD5VRNI` |
 
 The demo splitter is seeded with 6 invoices (`#1001`–`#1006`), including `#1003` (open retainer, accepts repeat payments) and `#1006` (`Launch Advisory`, `15 XLM`, with an on-chain `expires_at`). Totals change whenever someone pays; the dashboard shows the current on-chain figures.
 
 | Step | Tx Hash | Result |
 | :--- | :--- | :--- |
-| Upload Splitter v2 WASM | [`f0d882af...5a70`](https://stellar.expert/explorer/testnet/tx/f0d882af7e86c8273a5746706a482f8552f620c83e937bf87cf5997117a65a70) | Installed `fde5745c...ba24` |
-| Upload Factory v2 WASM | [`e6c320ad...e641`](https://stellar.expert/explorer/testnet/tx/e6c320ad6dc259506afc38f7b4faee7d5f174e429e4161936f30d8cdec39e641) | Installed `f0df3274...e408` |
-| Deploy Factory v2 | [`6769a5df...020b`](https://stellar.expert/explorer/testnet/tx/6769a5dfab3d0c1c3adc1b7b443022062bdbd2c7eb1b90ccb68db395f5a1020b) | `CAUI4OBQ...LKIN` |
-| Deploy Sub-Team Splitter | [`19018b49...ac2f`](https://stellar.expert/explorer/testnet/tx/19018b49128921bbb1426913cd94983621c9a84feae63519ef3918c27c94ac2f) | `CDZSYPXV...ZLEX` |
-| Deploy Demo Splitter v2 | [`6170e9ac...443c`](https://stellar.expert/explorer/testnet/tx/6170e9ac38b804831fbe2f8acaf4148a932f58cf8196724e187a828be08a443c) | `CA7YLRE2...QPFE` |
-| Create `#1001` (10 XLM) | [`9a4388db...2832`](https://stellar.expert/explorer/testnet/tx/9a4388db53c9e7c8096af3a2ccb70fadce110eaf382c0ff543a3c21dff862832) | 70/20/10 with on-chain roles |
-| Create `#1002` (5 XLM) | [`8062a412...6492`](https://stellar.expert/explorer/testnet/tx/8062a412a94d54d202333e89e1b55919706d64b851232f6f035240692d8f6492) | 80/20 Flow B invoice |
-| Create `#1003` (Open) | [`650d27ca...639d`](https://stellar.expert/explorer/testnet/tx/650d27ca05be485216606fd9b838f09117927828497e2b7c7d64b2d5ea33639d) | 70/20/10 routing 10% to `C…` |
-| Flow A (`pay_invoice` -> `W_1001`) | [`76496ffe...96bc`](https://stellar.expert/explorer/testnet/tx/76496ffec8dc3e3f20ef453b862ab7823ef3217e00094e116d432ab2a4c896bc) | `to_muxed_id: 1001` + atomic 7/2/1 XLM |
-| Flow B.1 (Direct SAC -> `W_1002`) | [`2662d2e3...d622`](https://stellar.expert/explorer/testnet/tx/2662d2e3f07b5f2569681e92912bf42db28247f7bc364a48cc3ed698f59dd622) | `to_muxed_id: 1002` (`5 XLM`) |
-| Flow B.2 (Permissionless `settle_deposit` `#1002`) | [`c828e354...b2e2`](https://stellar.expert/explorer/testnet/tx/c828e354b621ec0457dcf342fc549558570d486be4ed8b5a34030095378cb2e2) | Settled by non-owner (`4/1 XLM`, `flow: 2`) |
-| Flow A Nested `C…` (`pay_invoice` -> `W_1003`) | [`86c2f729...dadc`](https://stellar.expert/explorer/testnet/tx/86c2f7291afe8a3fafdd071bc282b3ea9df9e1bc53b1575a50edaea376d9dadc) | Routed `1 XLM` straight to `CDZSYPXV...ZLEX` |
+| Upload Splitter v3 WASM | [`2ff54cfb...aada`](https://stellar.expert/explorer/testnet/tx/2ff54cfba56f036773e5bf66db990f4d36d5a6b04c7da99bbd9541641bbaaada) | Installed `322223bf...0b1d` |
+| Deploy Factory v3 | [`c84bccf5...8b1a`](https://stellar.expert/explorer/testnet/tx/c84bccf5c080869a38869b700a0eee4b5ee4b7604344358063b342bc38a58b1a) | `CACJCDYZ...FEH2` |
+| Deploy Sub-Team Splitter | [`e4baf94a...7149`](https://stellar.expert/explorer/testnet/tx/e4baf94a33287495883980943536a8d9f89f5eb385e1f6a33a15510490827149) | `CBMEEYQ7...B2QL` |
+| Deploy Demo Splitter v3 | [`a5232def...15d7`](https://stellar.expert/explorer/testnet/tx/a5232defd2d94579be91849564b2324b3e6e3b17c38fc3f216493c3bc02315d7) | `CDDCPEIX...4POG` |
+| Create `#1001` (10 XLM) | [`02decdbf...2c60`](https://stellar.expert/explorer/testnet/tx/02decdbff8c96b74e900efd282465cc279ff32f6de3e6eb57bc8536d45f42c60) | 70/20/10 with on-chain roles |
+| Create `#1002` (5 XLM) | [`ee515005...9534`](https://stellar.expert/explorer/testnet/tx/ee5150056d0cf8442c2d65f7158dece8ae441585a9639bcce2e9baf468ec9534) | 80/20 Flow B invoice |
+| Create `#1003` (Open) | [`8f824b20...762a`](https://stellar.expert/explorer/testnet/tx/8f824b20f8ef44448c8e4181ff3ab7636c4856106482e9e97f6bf3cf3c93762a) | 70/20/10 routing 10% to `C…` |
+| Flow A (`pay_invoice` -> `W_1001`) | [`3e884df0...8a9b`](https://stellar.expert/explorer/testnet/tx/3e884df05beb2c947373bac17b342f3c1c70fcbae92e0e1654d5baeadd068a9b) | `to_muxed_id: 1001` + atomic 7/2/1 XLM |
+| Flow B.1 (Direct SAC -> `W_1002`) | [`bd50311d...8f86`](https://stellar.expert/explorer/testnet/tx/bd50311de854279f530dca8e2c36d23f5899564403e05303ba8fa4f10ced8f86) | `to_muxed_id: 1002` (`5 XLM`) |
+| Flow B.2 (Owner `settle_deposit` `#1002`) | [`55a3d8ed...d751`](https://stellar.expert/explorer/testnet/tx/55a3d8eda7107cc91022190e679f35baa597c8a66cb211e059db8ab50a50d751) | Settled by owner (`4/1 XLM`, `flow: 2`) |
+| Flow A Nested `C…` (`pay_invoice` -> `W_1003`) | [`7edcc75b...053f`](https://stellar.expert/explorer/testnet/tx/7edcc75bdba4e988b8d72d178a2de31dea074aab421ac2e743a870f56bb2053f) | Routed `1 XLM` straight to `CBMEEYQ7...B2QL` |
 
 </details>
 

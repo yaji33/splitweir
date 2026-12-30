@@ -56,6 +56,8 @@ interface LiveSplitViewProps {
   invoices: InvoiceRecord[];
   activeInvoice: InvoiceRecord | null;
   payerSigner: WalletSigner;
+  merchantSigner: WalletSigner;
+  isOwner: boolean;
   signerMode: "wallet" | "demo";
   walletName: string;
   isWrongNetwork: boolean;
@@ -71,6 +73,7 @@ interface LiveSplitViewProps {
   onOpenWalletModal: () => void;
   onPaymentComplete: () => Promise<void>;
   onEnsurePayerFunded: (onFunding?: () => void) => Promise<void>;
+  onEnsureMerchantFunded: () => Promise<void>;
 }
 
 interface ReceiptState extends PaymentResult {
@@ -94,6 +97,8 @@ export function LiveSplitView({
   invoices,
   activeInvoice,
   payerSigner,
+  merchantSigner,
+  isOwner,
   signerMode,
   walletName,
   isWrongNetwork,
@@ -109,6 +114,7 @@ export function LiveSplitView({
   onOpenWalletModal,
   onPaymentComplete,
   onEnsurePayerFunded,
+  onEnsureMerchantFunded,
 }: LiveSplitViewProps) {
   const [openAmountInput, setOpenAmountInput] = useState("10");
   const [busyFlow, setBusyFlow] = useState<"A" | "B" | "SETTLE" | null>(null);
@@ -296,8 +302,10 @@ export function LiveSplitView({
   const expiryInfo = activeInvoice ? formatExpiry(activeInvoice.expiresAt) : null;
   const isExpired = expiryInfo?.expired ?? false;
 
+  const canSettle = isOwner && !isClientMode;
+
   const handleSettleNow = async () => {
-    if (!activeInvoice || !receipt) return;
+    if (!activeInvoice || !receipt || !canSettle) return;
     setErrorMsg(null);
     if (signerMode === "wallet" && isWrongNetwork) {
       setErrorMsg(`Switch ${walletName} to Stellar Testnet before signing.`);
@@ -308,11 +316,11 @@ export function LiveSplitView({
       return;
     }
     setBusyFlow("SETTLE");
-    setBusyStep(signerMode === "demo" ? "Settling permissionlessly…" : `Confirm settle in ${walletName}…`);
+    setBusyStep(signerMode === "demo" ? "Settling…" : `Confirm settle in ${walletName}…`);
     try {
-      if (signerMode === "demo") await onEnsurePayerFunded();
+      if (signerMode === "demo") await onEnsureMerchantFunded();
       const { txHash, ledger } = await settleDepositFlowB(
-        payerSigner,
+        merchantSigner,
         splitterId,
         receipt.invoiceId,
         receipt.amountStroops
@@ -568,7 +576,7 @@ export function LiveSplitView({
               onActivateRecipient={handleActivateRecipient}
               deltaStroops={deltaStroops}
               pulsing={busyFlow !== null}
-              settled={activeInvoice.status === "Paid" || receipt !== null}
+              settled={activeInvoice.status === "Paid" || (receipt !== null && receipt.flow !== "B")}
             />
 
             {errorMsg && (
@@ -603,7 +611,7 @@ export function LiveSplitView({
                 </Tooltip>
                 <Tooltip
                   align="center"
-                  content="Flow B: sends directly to the W… address without a memo. Settle permissionlessly anytime."
+                  content="Flow B: sends directly to the W… address without a memo. The splitter owner then settles it."
                   className="sm:w-52"
                 >
                   <Button
@@ -689,7 +697,7 @@ export function LiveSplitView({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 6 }}
                 transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                className="flex flex-col gap-3 rounded-2xl bg-gradient-to-r from-teal-500/18 via-teal-500/10 to-sky-500/10 p-4 shadow-[inset_0_1px_0_rgba(94,234,212,0.22),0_16px_40px_-14px_rgba(20,184,166,0.3)] sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-3 rounded-2xl bg-gradient-to-r from-teal-500/18 via-teal-500/10 to-sky-500/10 p-4 shadow-[inset_0_1px_0_rgba(94,234,212,0.22),0_16px_40px_-14px_rgba(20,184,166,0.3)] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
               >
                 <div className="flex items-center gap-3">
                   <CheckCircle className="h-5 w-5 shrink-0 text-teal-300" weight="duotone" />
@@ -729,10 +737,10 @@ export function LiveSplitView({
                     tail={5}
                     className="h-8 px-3"
                   />
-                  {receipt.flow === "B" && (
+                  {receipt.flow === "B" && canSettle && (
                     <Tooltip
                       align="right"
-                      content="Permissionless: any wallet can settle this locked Flow B deposit now."
+                      content="You own this splitter: split this deposit to its recipients now."
                     >
                       <Button
                         size="sm"
@@ -746,6 +754,25 @@ export function LiveSplitView({
                     </Tooltip>
                   )}
                 </div>
+                {receipt.flow === "B" && !canSettle && (
+                  <p className="w-full text-xs text-teal-100/80">
+                    {isClientMode ? (
+                      "Deposit received. The merchant settles it to all recipients."
+                    ) : (
+                      <>
+                        Owner-only reconciliation — deploy your own splitter in{" "}
+                        <button
+                          type="button"
+                          onClick={onCreateOwn}
+                          className="cursor-pointer font-medium text-teal-200 underline underline-offset-2 transition-colors hover:text-white"
+                        >
+                          Create Split
+                        </button>{" "}
+                        to test live Flow B settlement.
+                      </>
+                    )}
+                  </p>
+                )}
               </motion.div>
             )}
           </AnimatePresence>

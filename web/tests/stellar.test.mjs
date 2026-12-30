@@ -16,20 +16,20 @@ import {
 } from "@stellar/stellar-sdk";
 
 const DEMO_SPLITTER =
-  "CA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQPFE";
+  "CDDCPEIXYXJ276X2DGUD7PYEOKV3VQXGN2BS4NQA7SXNCMZM2ONK4POG";
 const SUB_SPLITTER =
-  "CDZSYPXVSSNNRMXEKCPLM3KIO3W7DJY6SFOO2TPF27YK3G54E4MYZLEX";
+  "CBMEEYQ7QUETUJPSJ4WZLCGWX5WUMUY422EIRTXDFXMGNX2IOGHVB2QL";
 const NATIVE_XLM_SAC =
   "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const RPC_URL = "https://soroban-testnet.stellar.org";
 const PASSPHRASE = "Test SDF Network ; September 2015";
 
 const EXPECTED_W_1001 =
-  "WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5GMS4";
+  "WDDCPEIXYXJ276X2DGUD7PYEOKV3VQXGN2BS4NQA7SXNCMZM2ONK4AAAAAAAAAAD5HTJI";
 const EXPECTED_W_1002 =
-  "WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5L5B4";
+  "WDDCPEIXYXJ276X2DGUD7PYEOKV3VQXGN2BS4NQA7SXNCMZM2ONK4AAAAAAAAAAD5KC2I";
 const EXPECTED_W_1003 =
-  "WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5PNQ4";
+  "WDDCPEIXYXJ276X2DGUD7PYEOKV3VQXGN2BS4NQA7SXNCMZM2ONK4AAAAAAAAAAD5OSLI";
 
 async function simRead(server, method, args = []) {
   const dummy = new Account(Keypair.random().publicKey(), "0");
@@ -46,7 +46,7 @@ async function simRead(server, method, args = []) {
   return sim.result?.retval ? scValToNative(sim.result.retval) : undefined;
 }
 
-test("encodes and decodes v2 CAP-84 W... muxed contract addresses", () => {
+test("encodes and decodes v3 CAP-84 W... muxed contract addresses", () => {
   const w1001 = encodeMuxedContractAddress(DEMO_SPLITTER, "1001");
   const w1002 = encodeMuxedContractAddress(DEMO_SPLITTER, "1002");
   const w1003 = encodeMuxedContractAddress(DEMO_SPLITTER, "1003");
@@ -60,7 +60,7 @@ test("encodes and decodes v2 CAP-84 W... muxed contract addresses", () => {
   assert.equal(extractBaseAddress(w1003), DEMO_SPLITTER);
 });
 
-test("reads durable v2 Testnet invoice state, on-chain roles, and nested C... recipient", async () => {
+test("reads durable v3 Testnet invoice state, on-chain roles, and nested C... recipient", async () => {
   const server = new rpc.Server(RPC_URL);
   const owner = await simRead(server, "owner");
   assert.ok(String(owner).startsWith("G"));

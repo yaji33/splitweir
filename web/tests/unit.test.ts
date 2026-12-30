@@ -9,6 +9,7 @@ import {
 import { formatError } from "../src/lib/errors.ts";
 import { buildInvoicesCsv, sanitizeCsvCell } from "../src/lib/export.ts";
 import { computePayoutFlow } from "../src/lib/flow.ts";
+import { computePendingDeposits, settleableAmount } from "../src/lib/reconcile.ts";
 import { validateSplitDrafts } from "../src/lib/validation.ts";
 
 const G_A = "GB3XVW4M53P5N7K7B4Z6F7T6Z7M4K3H2G4F5D6S7A8Q9W0E1R2T3Y4U5";
@@ -68,6 +69,31 @@ test("formatError never exposes [object Object] and keeps readable messages", ()
     assert.equal(formatError(opaque, "Fallback"), "Fallback");
   }
   assert.equal(formatError("x".repeat(1_000)).length, 300);
+});
+
+test("pending deposits settle only against the invoice named by to_muxed_id", () => {
+  const XLM = "XLM";
+  const at = (invoiceId: string, amountStroops: bigint, tokenId = XLM) => ({
+    invoiceId,
+    tokenId,
+    amountStroops,
+  });
+  const open = (id: bigint, amount: bigint) => ({ id, token: XLM, amount, status: "Open" });
+
+  const pending = computePendingDeposits(
+    [at("1", 100n), at("2", 500n), at("3", 70n), at("3", 30n), at("4", 40n), at("2", 9n, "USDC")],
+    [at("1", 100n), at("3", 70n), at("9", 5n)]
+  );
+  const held = 570n;
+
+  assert.equal(settleableAmount(open(1n, 0n), pending, held), 0n);
+  assert.equal(settleableAmount(open(2n, 0n), pending, held), 500n);
+  assert.equal(settleableAmount(open(2n, 500n), pending, held), 500n);
+  assert.equal(settleableAmount(open(3n, 0n), pending, held), 30n);
+  assert.equal(settleableAmount(open(4n, 50n), pending, held), 0n);
+  assert.equal(settleableAmount(open(5n, 0n), pending, held), 0n);
+  assert.equal(settleableAmount(open(2n, 0n), pending, 200n), 200n);
+  assert.equal(settleableAmount({ ...open(2n, 500n), status: "Paid" }, pending, held), 0n);
 });
 
 test("formatExpiry handles no-expiry, active, and expired timestamps", () => {

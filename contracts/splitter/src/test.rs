@@ -2,9 +2,9 @@
 
 use super::*;
 use soroban_sdk::{
-    testutils::{Address as _, Ledger as _, MuxedAddress as _},
+    testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke, MuxedAddress as _},
     token::{Client as TokenClient, StellarAssetClient},
-    Address, Env, MuxedAddress, String, Vec,
+    Address, Env, IntoVal, MuxedAddress, String, Vec,
 };
 
 fn setup_token(
@@ -143,7 +143,7 @@ fn test_flow_a_open_amount_accepts_multiple_payments() {
 }
 
 #[test]
-fn test_flow_b_permissionless_settle_by_non_owner() {
+fn test_flow_b_direct_deposit_and_owner_settle() {
     let env = Env::default();
     env.mock_all_auths();
 
@@ -151,7 +151,6 @@ fn test_flow_b_permissionless_settle_by_non_owner() {
     let owner = Address::generate(&env);
     let tax = Address::generate(&env);
     let payer = Address::generate(&env);
-    let keeper = Address::generate(&env);
 
     let (token_addr, token_client, token_admin_client) = setup_token(&env, &token_admin);
     let (splitter_addr, splitter) = setup_splitter(&env, &owner);
@@ -190,12 +189,15 @@ fn test_flow_b_permissionless_settle_by_non_owner() {
     assert_eq!(token_client.balance(&owner), 0);
     assert_eq!(token_client.balance(&tax), 0);
 
-    splitter.settle_deposit(&keeper, &1002, &5_000);
+    splitter.settle_deposit(&1002, &5_000);
+
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, owner);
 
     assert_eq!(token_client.balance(&splitter_addr), 0);
     assert_eq!(token_client.balance(&owner), 3_750);
     assert_eq!(token_client.balance(&tax), 1_250);
-    assert_eq!(token_client.balance(&keeper), 0);
 
     let inv = splitter.get_invoice(&1002);
     assert_eq!(inv.status, InvoiceStatus::Paid);
@@ -333,7 +335,7 @@ fn test_validation_rejects_bad_splits_and_wrong_dest() {
     );
 
     assert_eq!(
-        splitter.try_settle_deposit(&owner, &10, &500),
+        splitter.try_settle_deposit(&10, &500),
         Err(Ok(SplitweirError::InsufficientBalance))
     );
 
@@ -343,6 +345,59 @@ fn test_validation_rejects_bad_splits_and_wrong_dest() {
         Err(Ok(SplitweirError::InvoiceNotOpen))
     );
     assert_eq!(splitter.list_invoice_ids().len(), 1);
+}
+
+#[test]
+fn test_non_owner_cannot_misattribute_flow_b_deposit() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let token_admin = Address::generate(&env);
+    let owner = Address::generate(&env);
+    let victim = Address::generate(&env);
+    let attacker = Address::generate(&env);
+    let payer = Address::generate(&env);
+    let (token_addr, token_client, token_admin_client) = setup_token(&env, &token_admin);
+    let (splitter_addr, splitter) = setup_splitter(&env, &owner);
+    token_admin_client.mint(&payer, &500);
+
+    let pay_all_to = |recipient: &Address| {
+        Vec::from_array(
+            &env,
+            [SplitRule {
+                recipient: recipient.clone(),
+                bps: 10_000,
+                role: s(&env, ""),
+            }],
+        )
+    };
+    splitter.create_invoice(&1, &token_addr, &500, &pay_all_to(&victim), &s(&env, "A"), &0);
+    splitter.create_invoice(&2, &token_addr, &0, &pay_all_to(&attacker), &s(&env, "B"), &0);
+    token_client.transfer(&payer, &MuxedAddress::new(splitter_addr.clone(), 1), &500);
+
+    let settle_as = |signer: &Address, invoice_id: u64| {
+        splitter
+            .mock_auths(&[MockAuth {
+                address: signer,
+                invoke: &MockAuthInvoke {
+                    contract: &splitter_addr,
+                    fn_name: "settle_deposit",
+                    args: (invoice_id, 500i128).into_val(&env),
+                    sub_invokes: &[],
+                },
+            }])
+            .try_settle_deposit(&invoice_id, &500)
+    };
+
+    assert!(settle_as(&attacker, 2).is_err());
+    assert!(settle_as(&attacker, 1).is_err());
+    assert_eq!(token_client.balance(&splitter_addr), 500);
+    assert_eq!(token_client.balance(&attacker), 0);
+    assert_eq!(splitter.get_invoice(&2).payment_count, 0);
+
+    assert_eq!(settle_as(&owner, 1), Ok(Ok(())));
+    assert_eq!(token_client.balance(&victim), 500);
+    assert_eq!(token_client.balance(&attacker), 0);
 }
 
 #[test]
@@ -387,7 +442,7 @@ fn test_expired_invoice_rejected_on_create_pay_and_settle() {
         Err(Ok(SplitweirError::InvoiceExpired))
     );
     assert_eq!(
-        splitter.try_settle_deposit(&payer, &2, &500),
+        splitter.try_settle_deposit(&2, &500),
         Err(Ok(SplitweirError::InvoiceExpired))
     );
 }
@@ -452,7 +507,7 @@ fn test_unauthorized_owner_actions_fail() {
         .try_create_invoice(&1, &token_addr, &100, &splits, &s(&env, "x"), &0)
         .is_err());
     assert!(splitter.try_cancel_invoice(&1).is_err());
-    assert!(splitter.try_settle_deposit(&owner, &1, &100).is_err());
+    assert!(splitter.try_settle_deposit(&1, &100).is_err());
     assert!(splitter.try_sweep_unassigned(&token_addr, &recovery, &100).is_err());
 }
 
@@ -707,7 +762,7 @@ fn test_missing_invoice_and_paid_cancel_rejected() {
         Err(Ok(SplitweirError::InvoiceNotFound))
     );
     assert_eq!(
-        splitter.try_settle_deposit(&owner, &999, &100),
+        splitter.try_settle_deposit(&999, &100),
         Err(Ok(SplitweirError::InvoiceNotFound))
     );
 
@@ -724,11 +779,11 @@ fn test_missing_invoice_and_paid_cancel_rejected() {
     token_client.transfer(&payer, &dest_50, &500);
 
     assert_eq!(
-        splitter.try_settle_deposit(&owner, &50, &499),
+        splitter.try_settle_deposit(&50, &499),
         Err(Ok(SplitweirError::AmountMismatch))
     );
 
-    splitter.settle_deposit(&payer, &50, &500);
+    splitter.settle_deposit(&50, &500);
     assert_eq!(
         splitter.try_cancel_invoice(&50),
         Err(Ok(SplitweirError::InvoiceNotOpen))

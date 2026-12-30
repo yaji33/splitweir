@@ -21,7 +21,7 @@ export type ReceiptFlow = "A" | "B" | "B_SETTLED";
 const SETTLEMENT_LABELS: Record<ReceiptFlow, string> = {
   A: "Atomic 1-tx split",
   B: "Direct CAP-84 deposit",
-  B_SETTLED: "Permissionless Flow B settle",
+  B_SETTLED: "Owner-settled deposit",
 };
 
 export interface ReceiptModalProps {

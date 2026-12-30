@@ -18,12 +18,13 @@ import {
   type MuxedDepositEvent,
   type SplitterState,
   fetchAccountXlmBalance,
-  fetchMuxedDepositEvents,
+  fetchDepositActivity,
   fetchSplitterState,
   fundWithFriendbot,
   isValidContractId,
   keypairSigner,
 } from "./lib/stellar";
+import type { PendingDeposits } from "./lib/reconcile";
 import {
   type ConnectedWallet,
   createWalletSigner,
@@ -36,8 +37,10 @@ import { SplitFlowIcon, WeirMark } from "./components/ui/Icons";
 import { AddressChip, Button } from "./components/ui/Primitives";
 import { CreateSkeleton, DashboardSkeleton } from "./components/ui/Skeletons";
 
-const DEPRECATED_V1_DEMO =
-  "CBTIV6XCKF2LA3K7SWJMHOI4WYH3SUUQE4FOKMJSIBGHVFTDVVNZE6LQ";
+const RETIRED_DEMO_SPLITTERS = new Set([
+  "CBTIV6XCKF2LA3K7SWJMHOI4WYH3SUUQE4FOKMJSIBGHVFTDVVNZE6LQ",
+  "CA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQPFE",
+]);
 
 const InvoicesView = lazy(() =>
   import("./components/InvoicesView").then((m) => ({ default: m.InvoicesView }))
@@ -76,7 +79,7 @@ export default function App() {
   const rawSplitterParam = initialParams.get("splitter");
   const initialSplitter =
     rawSplitterParam &&
-    rawSplitterParam !== DEPRECATED_V1_DEMO &&
+    !RETIRED_DEMO_SPLITTERS.has(rawSplitterParam) &&
     isValidContractId(rawSplitterParam)
       ? rawSplitterParam
       : CONFIG.demoSplitterContractId;
@@ -139,6 +142,10 @@ export default function App() {
 
   const [splitterState, setSplitterState] = useState<SplitterState | null>(null);
   const [deposits, setDeposits] = useState<MuxedDepositEvent[]>([]);
+  const [pendingBySplitter, setPendingBySplitter] = useState<{
+    splitterId: string;
+    amounts: PendingDeposits;
+  } | null>(null);
   const [eventsError, setEventsError] = useState<string | null>(null);
   const [loadingState, setLoadingState] = useState(false);
   const [loadingEvents, setLoadingEvents] = useState(false);
@@ -170,6 +177,13 @@ export default function App() {
 
   const isWalletUnfunded = activeMode === "wallet" && walletBalance === "Unfunded";
 
+  const isOwner =
+    splitterState?.contractId === activeSplitterId &&
+    splitterState.owner === merchantSigner.publicKey;
+
+  const pendingDeposits =
+    pendingBySplitter?.splitterId === activeSplitterId ? pendingBySplitter.amounts : {};
+
   const syncUrl = useCallback(
     (splitterId: string, invoiceId: bigint | null, view: ViewTab, payMode: boolean) => {
       const url = new URL(window.location.href);
@@ -190,7 +204,7 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (rawSplitterParam === DEPRECATED_V1_DEMO) {
+    if (rawSplitterParam && RETIRED_DEMO_SPLITTERS.has(rawSplitterParam)) {
       syncUrl(CONFIG.demoSplitterContractId, selectedInvoiceId, tab, clientMode);
     }
   }, [rawSplitterParam, selectedInvoiceId, tab, clientMode, syncUrl]);
@@ -230,10 +244,12 @@ export default function App() {
     setEventsError(null);
     try {
       const tokenIds = [CONFIG.nativeXlmSacId, CONFIG.testnetUsdcSacId];
-      const evs = await fetchMuxedDepositEvents(activeSplitterId, tokenIds);
-      setDeposits(evs);
+      const activity = await fetchDepositActivity(activeSplitterId, tokenIds);
+      setDeposits(activity.deposits);
+      setPendingBySplitter({ splitterId: activeSplitterId, amounts: activity.pending });
     } catch (err) {
       setDeposits([]);
+      setPendingBySplitter(null);
       setEventsError(formatError(err));
     } finally {
       setLoadingEvents(false);
@@ -764,6 +780,8 @@ export default function App() {
                     invoices={splitterState?.invoices ?? []}
                     activeInvoice={activeInvoice}
                     payerSigner={payerSigner}
+                    merchantSigner={merchantSigner}
+                    isOwner={isOwner}
                     signerMode={activeMode}
                     walletName={connectedWallet?.walletName ?? "Wallet"}
                     isWrongNetwork={isWrongNetwork}
@@ -799,6 +817,7 @@ export default function App() {
                       ]);
                     }}
                     onEnsurePayerFunded={ensurePayerFunded}
+                    onEnsureMerchantFunded={ensureMerchantFunded}
                   />
                 )}
 
@@ -812,6 +831,7 @@ export default function App() {
                       walletName={connectedWallet?.walletName ?? "Wallet"}
                       isWrongNetwork={isWrongNetwork}
                       deposits={deposits}
+                      pendingDeposits={pendingDeposits}
                       eventsError={eventsError}
                       loadingState={loadingState}
                       loadingEvents={loadingEvents}

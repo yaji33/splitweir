@@ -14,6 +14,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { CONFIG } from "./config";
+import { type AttributedAmount, type PendingDeposits, computePendingDeposits } from "./reconcile";
 
 export type InvoiceStatusName = "Open" | "Paid" | "Cancelled";
 
@@ -72,6 +73,11 @@ export interface MuxedDepositEvent {
   amountStroops: bigint;
   muxedId: string;
   muxedAddress: string;
+}
+
+export interface DepositActivity {
+  deposits: MuxedDepositEvent[];
+  pending: PendingDeposits;
 }
 
 export interface CreateInvoiceInput {
@@ -530,21 +536,20 @@ export async function sendDirectDepositFlowB(
 }
 
 export async function settleDepositFlowB(
-  callerSigner: WalletSigner,
+  ownerSigner: WalletSigner,
   splitterId: string,
   invoiceId: bigint,
   amountStroops: bigint
 ): Promise<{ txHash: string; ledger: number }> {
   const splitter = new Contract(splitterId);
 
-  const res = await submitAndWait(callerSigner, (account) =>
+  const res = await submitAndWait(ownerSigner, (account) =>
     new TransactionBuilder(account, {
       fee: BASE_FEE,
       networkPassphrase: CONFIG.networkPassphrase,
     }).addOperation(
       splitter.call(
         "settle_deposit",
-        new Address(callerSigner.publicKey).toScVal(),
         nativeToScVal(invoiceId, { type: "u64" }),
         nativeToScVal(amountStroops, { type: "i128" })
       )
@@ -580,16 +585,16 @@ export async function sweepUnassigned(
   return { txHash: res.txHash };
 }
 
-export async function fetchMuxedDepositEvents(
+export async function fetchDepositActivity(
   splitterId: string,
   tokenIds: string | string[],
   // Public Soroban Testnet RPC caps single getEvents scans at ~10,000 ledgers; larger spans silently return empty.
   lookbackLedgers = 9_500
-): Promise<MuxedDepositEvent[]> {
+): Promise<DepositActivity> {
   const uniqueTokens = Array.from(
     new Set(Array.isArray(tokenIds) ? tokenIds : [tokenIds])
   );
-  if (uniqueTokens.length === 0) return [];
+  if (uniqueTokens.length === 0) return { deposits: [], pending: {} };
 
   const latest = await server.getLatestLedger();
   const startLedger = Math.max(1, latest.sequence - lookbackLedgers);
@@ -609,15 +614,29 @@ export async function fetchMuxedDepositEvents(
           ],
         ],
       },
+      {
+        type: "contract",
+        contractIds: [splitterId],
+        topics: [[xdr.ScVal.scvSymbol("invoice_paid").toXDR("base64"), "*", "*"]],
+      },
     ],
-    limit: 100,
+    limit: 1_000,
   });
 
   const deposits: MuxedDepositEvent[] = [];
+  const payments: AttributedAmount[] = [];
 
   for (const ev of res.events) {
     try {
       const value = scValToNative(ev.value);
+      if (ev.contractId?.contractId() === splitterId) {
+        payments.push({
+          invoiceId: String(scValToNative(ev.topic[1])),
+          tokenId: String(scValToNative(ev.topic[2])),
+          amountStroops: BigInt(value.amount),
+        });
+        continue;
+      }
       if (
         !value ||
         typeof value !== "object" ||
@@ -651,5 +670,13 @@ export async function fetchMuxedDepositEvents(
   }
 
   deposits.sort((a, b) => b.ledger - a.ledger);
-  return deposits;
+  const pending = computePendingDeposits(
+    deposits.map((d) => ({
+      invoiceId: d.muxedId,
+      tokenId: d.tokenId,
+      amountStroops: d.amountStroops,
+    })),
+    payments
+  );
+  return { deposits, pending };
 }

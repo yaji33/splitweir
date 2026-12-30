@@ -304,13 +304,15 @@ impl MerchantSplitter {
         Ok(())
     }
 
+    // CAP-84 deposits run no contract code, so the `to_muxed_id` of a raw transfer exists only in the
+    // token event. The contract cannot verify which invoice a deposit was for; the owner must attest it.
     pub fn settle_deposit(
         env: Env,
-        caller: Address,
         invoice_id: u64,
         amount: i128,
     ) -> Result<(), SplitweirError> {
-        caller.require_auth();
+        let owner = read_owner(&env);
+        owner.require_auth();
         bump_instance(&env);
 
         let key = DataKey::Invoice(invoice_id);
@@ -340,7 +342,7 @@ impl MerchantSplitter {
         InvoicePaid {
             invoice_id,
             token,
-            actor: caller,
+            actor: owner,
             amount,
             flow: 2,
             timestamp: now,
