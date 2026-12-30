@@ -4,7 +4,9 @@
 
 # Splitweir
 
-**One link. Instant splits.** Non-custodial, memo-free invoice links on Stellar Protocol 30 (CAP-84).
+**You’re not the team’s bank.** Send one invoice link, and everyone gets their share when the client pays. Non-custodial and memo-free, on Stellar Protocol 30 (CAP-84).
+
+[Live demo](https://splitweir.pages.dev) · [Watch the 49-second video](https://youtu.be/iazprYUhBxM)
 
 [![Live Demo · splitweir.pages.dev](https://img.shields.io/badge/Live%20Demo-splitweir.pages.dev-14b8a6?style=flat-square)](https://splitweir.pages.dev)
 ![Stellar Protocol 30 · CAP-84](https://img.shields.io/badge/Stellar-Protocol%2030%20%C2%B7%20CAP--84-14b8a6?style=flat-square)
@@ -71,7 +73,7 @@ flowchart LR
 
 ---
 
-## Quick Start
+## How to run
 
 ```bash
 pnpm install && pnpm dev
