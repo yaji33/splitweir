@@ -103,7 +103,7 @@ Open `http://localhost:5173` — no `.env` required. Defaults connect straight t
 | Fixed `W_1004` (Brand System Q1, 25 XLM) | `WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5Q6H4` |
 | Fixed `W_1005` (Protocol Audit, 40 XLM, Nested `C…`) | `WA7YLRE242DBVPGDR26KEXIKN7ARKIZWNYQCTIHJAO52R6TN346UQAAAAAAAAAAD5UOW4` |
 
-Demo splitter holds 6 live invoices (`#1001`–`#1006`): `90 XLM` routed across 5 funded invoices + `#1003` (open retainer) & `#1006` (`Launch Advisory`, `15 XLM`, live `expires_at`).
+The demo splitter is seeded with 6 invoices (`#1001`–`#1006`), including `#1003` (open retainer, accepts repeat payments) and `#1006` (`Launch Advisory`, `15 XLM`, with an on-chain `expires_at`). Totals change whenever someone pays; the dashboard shows the current on-chain figures.
 
 | Step | Tx Hash | Result |
 | :--- | :--- | :--- |

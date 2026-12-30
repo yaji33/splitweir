@@ -5,6 +5,7 @@ import { ALBEDO_ID, AlbedoModule } from "@creit.tech/stellar-wallets-kit/modules
 import { xBullModule } from "@creit.tech/stellar-wallets-kit/modules/xbull";
 import { RabetModule } from "@creit.tech/stellar-wallets-kit/modules/rabet";
 import { LobstrModule } from "@creit.tech/stellar-wallets-kit/modules/lobstr";
+import { formatError } from "./errors";
 import type { WalletSigner } from "./stellar";
 
 export interface WalletOption {
@@ -39,15 +40,6 @@ function ensureKit(): void {
     ],
   });
   initialized = true;
-}
-
-function formatWalletError(err: unknown): string {
-  if (!err) return "Wallet request rejected.";
-  if (typeof err === "string") return err;
-  if (typeof err === "object" && "message" in err && typeof err.message === "string") {
-    return err.message;
-  }
-  return String(err);
 }
 
 export async function listWalletOptions(): Promise<WalletOption[]> {
@@ -88,7 +80,7 @@ export async function connectWalletById(
     }
     return wallet;
   } catch (err) {
-    throw new Error(formatWalletError(err));
+    throw new Error(formatError(err, "Wallet request rejected."));
   }
 }
 
@@ -159,7 +151,7 @@ export function createWalletSigner(address: string, walletId?: string): WalletSi
         }
         return res.signedTxXdr;
       } catch (err) {
-        throw new Error(formatWalletError(err));
+        throw new Error(formatError(err, "Wallet request rejected."));
       }
     },
   };

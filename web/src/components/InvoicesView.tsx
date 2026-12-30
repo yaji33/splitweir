@@ -25,6 +25,7 @@ import {
   parseTokenAmount,
   shortAddr,
 } from "../lib/config";
+import { formatError } from "../lib/errors";
 import {
   type InvoiceRecord,
   type MuxedDepositEvent,
@@ -180,7 +181,7 @@ export function InvoicesView({
       setNotice({ text: `Settled ${formatTokenAmount(amount)} ${sym} for #${inv.id}`, txHash });
       await Promise.all([onRefresh(), onRefreshEvents()]);
     } catch (err) {
-      setNotice({ text: err instanceof Error ? err.message : String(err), error: true });
+      setNotice({ text: formatError(err), error: true });
     } finally {
       setBusyAction(null);
     }
@@ -199,7 +200,7 @@ export function InvoicesView({
       setNotice({ text: `Cancelled #${inv.id}`, txHash });
       await onRefresh();
     } catch (err) {
-      setNotice({ text: err instanceof Error ? err.message : String(err), error: true });
+      setNotice({ text: formatError(err), error: true });
     } finally {
       setBusyAction(null);
     }
@@ -242,7 +243,7 @@ export function InvoicesView({
       setSweepOpen(false);
       await onRefresh();
     } catch (err) {
-      setNotice({ text: err instanceof Error ? err.message : String(err), error: true });
+      setNotice({ text: formatError(err), error: true });
     } finally {
       setBusyAction(null);
     }

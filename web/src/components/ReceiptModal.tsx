@@ -16,6 +16,14 @@ import type { InvoiceRecord } from "../lib/stellar";
 import { ContractPrismIcon, WeirMark } from "./ui/Icons";
 import { Button, StatusDot } from "./ui/Primitives";
 
+export type ReceiptFlow = "A" | "B" | "B_SETTLED";
+
+const SETTLEMENT_LABELS: Record<ReceiptFlow, string> = {
+  A: "Atomic 1-tx split",
+  B: "Direct CAP-84 deposit",
+  B_SETTLED: "Permissionless Flow B settle",
+};
+
 export interface ReceiptModalProps {
   open: boolean;
   onClose: () => void;
@@ -24,7 +32,7 @@ export interface ReceiptModalProps {
   txHash: string;
   ledger?: number;
   amountStroops: bigint;
-  flow?: "A" | "B";
+  flow?: ReceiptFlow;
   payer?: string;
   recipientRoles?: string[];
 }
@@ -136,7 +144,7 @@ export function ReceiptModal({
                     Settlement
                   </div>
                   <div className="mt-0.5 text-sm text-zinc-200">
-                    {flow === "A" ? "Atomic 1-tx split" : "Direct CAP-84 deposit"}
+                    {SETTLEMENT_LABELS[flow]}
                   </div>
                 </div>
               )}

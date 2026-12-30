@@ -13,6 +13,7 @@ import {
   EXPLORER_CONTRACT_URL,
   shortAddr,
 } from "./lib/config";
+import { formatError } from "./lib/errors";
 import {
   type MuxedDepositEvent,
   type SplitterState,
@@ -233,7 +234,7 @@ export default function App() {
       setDeposits(evs);
     } catch (err) {
       setDeposits([]);
-      setEventsError(err instanceof Error ? err.message : String(err));
+      setEventsError(formatError(err));
     } finally {
       setLoadingEvents(false);
     }
@@ -273,7 +274,7 @@ export default function App() {
       await fundWithFriendbot(connectedWallet.address);
       await refreshBalances();
     } catch (err) {
-      setWalletFundError(err instanceof Error ? err.message : String(err));
+      setWalletFundError(formatError(err));
     } finally {
       setFundingWallet(false);
     }
@@ -288,10 +289,11 @@ export default function App() {
     }
   }, [activeMode, merchantKp, refreshBalances]);
 
-  const ensurePayerFunded = useCallback(async () => {
+  const ensurePayerFunded = useCallback(async (onFunding?: () => void) => {
     if (activeMode === "wallet") return;
     const bal = await fetchAccountXlmBalance(payerKp.publicKey());
     if (bal === "Unfunded" || bal === "0") {
+      onFunding?.();
       await fundWithFriendbot(payerKp.publicKey());
       await refreshBalances();
     }

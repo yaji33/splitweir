@@ -9,6 +9,7 @@ import {
   parseTokenAmount,
   shortAddr,
 } from "../lib/config";
+import { formatError } from "../lib/errors";
 import {
   type SplitterState,
   type WalletSigner,
@@ -259,7 +260,7 @@ export function DeployStudio({
       setLastTx(txHash);
       onSelectSplitter(contractId);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(formatError(err));
     } finally {
       setBusy(null);
       setBusyText("");
@@ -340,7 +341,7 @@ export function DeployStudio({
       setInvoiceIdInput(String(Number(id) + 1));
       await onInvoiceCreated(id);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(formatError(err));
     } finally {
       setBusy(null);
       setBusyText("");

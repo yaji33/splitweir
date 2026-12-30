@@ -23,6 +23,7 @@ import {
   shortAddr,
   splitShareStroops,
 } from "../lib/config";
+import { formatError } from "../lib/errors";
 import {
   type InvoiceRecord,
   type MuxedDepositEvent,
@@ -37,7 +38,7 @@ import {
 import { LedgerStreamIcon, MuxNodeIcon, SplitFlowIcon, TerminalCodeIcon } from "./ui/Icons";
 import { AddressChip, Button, StatusDot, Tooltip } from "./ui/Primitives";
 import { CheckoutSkeleton } from "./ui/Skeletons";
-import { ReceiptModal } from "./ReceiptModal";
+import { type ReceiptFlow, ReceiptModal } from "./ReceiptModal";
 import { WeirDiagram } from "./WeirDiagram";
 
 function formatRelativeTime(iso: string): string {
@@ -69,11 +70,11 @@ interface LiveSplitViewProps {
   onToggleClientMode?: () => void;
   onOpenWalletModal: () => void;
   onPaymentComplete: () => Promise<void>;
-  onEnsurePayerFunded: () => Promise<void>;
+  onEnsurePayerFunded: (onFunding?: () => void) => Promise<void>;
 }
 
 interface ReceiptState extends PaymentResult {
-  flow: "A" | "B";
+  flow: ReceiptFlow;
   amountStroops: bigint;
   invoiceId: bigint;
   tokenSymbol: string;
@@ -84,7 +85,7 @@ interface ReceiptModalData {
   txHash: string;
   ledger?: number;
   amountStroops: bigint;
-  flow?: "A" | "B";
+  flow?: ReceiptFlow;
   payer?: string;
 }
 
@@ -210,7 +211,7 @@ export function LiveSplitView({
       await fundWithFriendbot(address);
       await loadRecipientBalances();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(formatError(err));
     }
   };
 
@@ -244,8 +245,10 @@ export function LiveSplitView({
     setBusyFlow(flow);
     try {
       if (signerMode === "demo") {
-        setBusyStep("Funding demo payer…");
-        await onEnsurePayerFunded();
+        const paymentStep = flow === "A" ? "Splitting…" : "Depositing…";
+        setBusyStep(paymentStep);
+        await onEnsurePayerFunded(() => setBusyStep("Funding payer…"));
+        setBusyStep(paymentStep);
       } else {
         setBusyStep(`Confirm in ${walletName}…`);
       }
@@ -283,7 +286,7 @@ export function LiveSplitView({
 
       await Promise.all([onPaymentComplete(), loadRecipientBalances()]);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(formatError(err));
     } finally {
       setBusyFlow(null);
       setBusyStep("");
@@ -308,7 +311,7 @@ export function LiveSplitView({
     setBusyStep(signerMode === "demo" ? "Settling permissionlessly…" : `Confirm settle in ${walletName}…`);
     try {
       if (signerMode === "demo") await onEnsurePayerFunded();
-      const { txHash } = await settleDepositFlowB(
+      const { txHash, ledger } = await settleDepositFlowB(
         payerSigner,
         splitterId,
         receipt.invoiceId,
@@ -317,7 +320,8 @@ export function LiveSplitView({
       setReceipt({
         ...receipt,
         txHash,
-        flow: "A",
+        ledger,
+        flow: "B_SETTLED",
       });
       const shares = splitShareStroops(receipt.amountStroops, activeInvoice.splits);
       setDeltaStroops(shares);
@@ -325,7 +329,7 @@ export function LiveSplitView({
       deltaTimerRef.current = window.setTimeout(() => setDeltaStroops(null), 8_000);
       await Promise.all([onPaymentComplete(), loadRecipientBalances()]);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(formatError(err));
     } finally {
       setBusyFlow(null);
       setBusyStep("");
@@ -691,9 +695,9 @@ export function LiveSplitView({
                   <CheckCircle className="h-5 w-5 shrink-0 text-teal-300" weight="duotone" />
                   <div className="leading-tight">
                     <div className="text-sm font-medium text-teal-50">
-                      {receipt.flow === "A"
-                        ? `${formatTokenAmount(receipt.amountStroops)} ${receipt.tokenSymbol} split live on Testnet`
-                        : `${formatTokenAmount(receipt.amountStroops)} ${receipt.tokenSymbol} deposited to W…`}
+                      {receipt.flow === "B"
+                        ? `${formatTokenAmount(receipt.amountStroops)} ${receipt.tokenSymbol} deposited to W…`
+                        : `${formatTokenAmount(receipt.amountStroops)} ${receipt.tokenSymbol} split live on Testnet`}
                     </div>
                     <div className="mt-0.5 font-mono text-[11px] text-teal-200/80 tabular-nums">
                       Ledger {receipt.ledger} · to_muxed_id {String(receipt.invoiceId)}

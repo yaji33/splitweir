@@ -7,6 +7,7 @@ import {
   connectWalletById,
   listWalletOptions,
 } from "../lib/wallet";
+import { formatError } from "../lib/errors";
 import { Button } from "./ui/Primitives";
 
 interface WalletModalProps {
@@ -57,7 +58,7 @@ export function WalletModal({
       onConnected(connected);
       onClose();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(formatError(err));
     } finally {
       setConnectingId(null);
     }

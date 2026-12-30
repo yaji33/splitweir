@@ -534,7 +534,7 @@ export async function settleDepositFlowB(
   splitterId: string,
   invoiceId: bigint,
   amountStroops: bigint
-): Promise<{ txHash: string }> {
+): Promise<{ txHash: string; ledger: number }> {
   const splitter = new Contract(splitterId);
 
   const res = await submitAndWait(callerSigner, (account) =>
@@ -551,7 +551,7 @@ export async function settleDepositFlowB(
     )
   );
 
-  return { txHash: res.txHash };
+  return { txHash: res.txHash, ledger: res.ledger };
 }
 
 export async function sweepUnassigned(

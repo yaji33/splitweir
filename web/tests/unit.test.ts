@@ -6,6 +6,7 @@ import {
   parseTokenAmount,
   splitShareStroops,
 } from "../src/lib/config.ts";
+import { formatError } from "../src/lib/errors.ts";
 import { buildInvoicesCsv, sanitizeCsvCell } from "../src/lib/export.ts";
 import { computePayoutFlow } from "../src/lib/flow.ts";
 import { validateSplitDrafts } from "../src/lib/validation.ts";
@@ -48,6 +49,25 @@ test("parseTokenAmount and formatTokenAmount handle edge cases strictly", () => 
   assert.equal(formatTokenAmount(0n), "0");
   assert.equal(formatTokenAmount(-500_000n), "-0.05");
   assert.equal(formatTokenAmount(10_000_000n), "1");
+});
+
+test("formatError never exposes [object Object] and keeps readable messages", () => {
+  assert.equal(formatError(new Error("Timed out")), "Timed out");
+  assert.equal(formatError("Rejected"), "Rejected");
+  assert.equal(formatError({ code: -32603, message: "internal error" }), "internal error");
+  assert.equal(
+    formatError({ jsonrpc: "2.0", id: 1, error: { code: -32600, message: "invalid request" } }),
+    "invalid request"
+  );
+  assert.equal(formatError({ code: -32603 }), "Request failed (code -32603).");
+  assert.equal(formatError(new Error("", { cause: { message: "socket closed" } })), "socket closed");
+
+  const circular: Record<string, unknown> = {};
+  circular.error = circular;
+  for (const opaque of [{}, circular, { id: 1n }, new Error(String({})), null, undefined, "  "]) {
+    assert.equal(formatError(opaque, "Fallback"), "Fallback");
+  }
+  assert.equal(formatError("x".repeat(1_000)).length, 300);
 });
 
 test("formatExpiry handles no-expiry, active, and expired timestamps", () => {

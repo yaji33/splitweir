@@ -12,6 +12,9 @@ SPEC.md
 .env.*
 !.env.example
 
+# Demo video (uploaded separately)
+*.mp4
+
 # Build & runtime artifacts
 node_modules/
 target/
